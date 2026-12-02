@@ -9,6 +9,8 @@
   const NS_MARKERS = 'urn:xmpp:chat-markers:0';
   const NS_HINTS = 'urn:xmpp:hints';
   const NS_STATES = 'http://jabber.org/protocol/chatstates';
+  const NS_RETRACT = 'urn:xmpp:message-retract:1';
+  const RETRACTED_TEXT = 'Bu mesaj geri alındı';
   const CHAT_STATES = ['composing', 'paused', 'active', 'inactive', 'gone'];
   const PAUSE_AFTER = 5000, REPEAT_COMPOSING = 20000, TYPING_EXPIRES = 60000;
   const SHOWS = { available: 'Çevrimiçi', chat: 'Sohbete açık', away: 'Uzakta', xa: 'Uzun süre uzakta', dnd: 'Rahatsız etmeyin', offline: 'Çevrimdışı' };
@@ -224,7 +226,7 @@
   }
 
   function getConv(acc, key, init) {
-    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), readSent: null, ...init };
+    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, ...init };
     return acc.convs[key];
   }
 
@@ -236,6 +238,38 @@
     return (m, i) => i <= readUpTo ? 'read' : conv.deliveredIds.has(m.id) ? 'delivered' : 'sent';
   }
 
+  const isRetracted = (conv, m) => !!m.id && (m.out ? conv.retractedOut : conv.retractedIn).has(m.id);
+  const previewText = (conv, m) => isRetracted(conv, m) ? RETRACTED_TEXT : m.body;
+
+  function refreshConv(acc, conv) {
+    if (acc.id !== state.activeId) return;
+    if (viewingConv(acc) === conv) updateMessages(acc);
+    renderChatList(acc);
+  }
+
+  function applyRetract(acc, msg, ts) {
+    const retract = msg.getChild('retract', NS_RETRACT);
+    if (!retract || msg.attrs.type !== 'chat') return false;
+    const from = (msg.attrs.from || '').split('/')[0];
+    const mine = from === acc.myBare;
+    const conv = chatConv(acc, mine ? (msg.attrs.to || '').split('/')[0] : from);
+    const id = retract.attrs.id;
+    (mine ? conv.retractedOut : conv.retractedIn).add(id);
+    if (id && !conv.msgs.some(m => m.id === id)) pushMsg(acc, conv, { who: '', out: mine, body: '', id, ts, keys: ['m:' + id], hist: true });
+    refreshConv(acc, conv);
+    return true;
+  }
+
+  async function retractMessage(acc, conv, m) {
+    if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
+    if (outStates(conv)(m, conv.msgs.indexOf(m)) === 'read') { toast('Mesaj okunmuş, geri alınamaz', true); updateMessages(acc); return; }
+    try {
+      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id: uid() }, xml('retract', { xmlns: NS_RETRACT, id: m.id }), xml('store', { xmlns: NS_HINTS })));
+    } catch (e) { toast(`Geri alınamadı: ${e.message || e}`, true); return; }
+    conv.retractedOut.add(m.id);
+    refreshConv(acc, conv);
+  }
+
   async function sendMark(acc, peer, name, xmlns, id) {
     try {
       await acc.xmpp.send(xml('message', { type: 'chat', to: peer, id: uid() }, xml(name, { xmlns, id }), xml('store', { xmlns: NS_HINTS })));
@@ -245,7 +279,7 @@
   function markRead(acc, conv) {
     if (!conv || conv.type !== 'chat' || acc.status !== 'online' || document.hidden) return;
     if (acc.id !== state.activeId || viewingConv(acc) !== conv) return;
-    const last = [...conv.msgs].reverse().find(m => !m.out && m.markable && m.id);
+    const last = [...conv.msgs].reverse().find(m => !m.out && m.markable && m.id && !isRetracted(conv, m));
     if (!last || conv.readSent === last.id) return;
     conv.readSent = last.id;
     sendMark(acc, conv.jid, 'displayed', NS_MARKERS, last.id);
@@ -278,7 +312,7 @@
   }
 
   function addArchived(acc, it, conv) {
-    if (applyMarks(acc, it.msg)) return;
+    if (applyRetract(acc, it.msg, it.stamp ? Date.parse(it.stamp) : Date.now()) || applyMarks(acc, it.msg)) return;
     if (!it.msg.getChildText('body')) return;
     const ts = it.stamp ? Date.parse(it.stamp) : Date.now();
     const keys = ['a:' + it.id];
@@ -437,6 +471,8 @@
     }
     if (st.getChild('result', NS_MAM) || st.attrs.type === 'error') return;
     if (applyChatState(acc, st)) return;
+    const delayed = st.getChild('delay', NS_DELAY);
+    if (applyRetract(acc, st, delayed ? Date.parse(delayed.attrs.stamp) : Date.now())) return;
     if (applyMarks(acc, st)) return;
     if (!st.getChildText('body')) return;
     addIncoming(acc, st, st, false);
@@ -562,11 +598,13 @@
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     const stateOf = outStates(conv);
     box.replaceChildren(...conv.msgs.map((m, i) => {
-      const st = conv.type === 'chat' && m.out ? stateOf(m, i) : null;
-      return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') },
+      const gone = conv.type === 'chat' && isRetracted(conv, m);
+      const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
+      return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') + (gone ? ' retracted' : '') },
         conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || m.who || 'oda', acc.photos[m.who], acc.tenantId, { small: true }), acc.names[m.who] || m.who || 'oda') : null,
-        m.body,
-        el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null));
+        gone ? RETRACTED_TEXT : m.body,
+        el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,
+          st && st !== 'read' && m.id ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null));
     }));
     if (stick) box.scrollTop = box.scrollHeight;
   }
@@ -625,12 +663,12 @@
       ...(acc.contacts.length ? [] : [el('div', { class: 'muted' }, 'Kişi yok. Repzone ekibinizde kullanıcı olmayabilir.')]),
       ...rows.map(({ c, conv, last }) => {
         const p = presenceOf(acc, c.jid);
-        const mark = last && last.out ? STATES[outStates(conv)(last, conv.msgs.length - 1)].split(' ')[0] + ' ' : '';
+        const mark = last && last.out && !isRetracted(conv, last) ? STATES[outStates(conv)(last, conv.msgs.length - 1)].split(' ')[0] + ' ' : '';
         return el('div', { class: 'item' + (acc.activeChat === conv.key ? ' active' : ''), title: presenceText(acc, c.jid), onclick: () => openConv(acc, conv.key, 'chat') },
           avatar(c.displayName, c.photoPath, acc.tenantId, { dot: 'p-' + p.show }),
           el('div', { class: 'name' }, c.displayName,
             el('div', { class: 'meta preview' }, presenceText(acc, c.jid)),
-            conv.typing ? el('div', { class: 'meta preview typing' }, 'yazıyor…') : last ? el('div', { class: 'meta preview' }, mark + last.body) : null),
+            conv.typing ? el('div', { class: 'meta preview typing' }, 'yazıyor…') : last ? el('div', { class: 'meta preview' }, mark + previewText(conv, last)) : null),
           el('div', { class: 'right' },
             last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
             conv.unread ? el('span', { class: 'badge' }, conv.unread) : null));

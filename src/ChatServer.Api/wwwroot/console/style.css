@@ -68,6 +68,8 @@ main { display: flex; min-width: 0; min-height: 0; }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #fff; }
 .avatar .dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid #fff; z-index: 1; }
 .avatar.sm { width: 20px; height: 20px; font-size: 9px; margin-right: 6px; vertical-align: middle; }
+.msg.retracted { font-style: italic; color: var(--muted); }
+.msg .retract { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--danger); font-size: 10px; }
 .state { margin-left: 6px; }
 .muted.typing, .list .item .meta.typing { color: var(--ok); font-style: italic; }
 .state.read { color: var(--accent); font-weight: 600; }

@@ -163,6 +163,21 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - Kişi listesindeki birinden `type="subscribe"` gelirse `subscribed` dönün (normalde gelmez).
 - Bağlantı habersiz koparsa akış yönetimi oturumu bir süre (varsayılan 300 sn) canlı tutar; bu sürede kişi çevrimiçi görünebilir. Uygulamadan çıkarken `<presence type="unavailable"/>` gönderip akışı düzgün kapatın.
 
+### Mesajı geri alma (XEP-0424, yalnız 1:1)
+
+```xml
+<message type="chat" to="t7u201@localhost" id="<yeni-uuid>">
+  <retract xmlns="urn:xmpp:message-retract:1" id="GERİ-ALINAN-MESAJ-ID"/>
+  <store xmlns="urn:xmpp:hints"/>
+</message>
+```
+
+- Gövde yoktur; push üretmez, çevrimdışı alıcıya bağlanınca teslim edilir.
+- Gönderen yalnız kendi mesajını ve karşı taraf `displayed` göndermemişken geri alır. **Bu kural yalnız istemcidedir, sunucu zorlamaz.**
+- Alıcı, geri almayı yalnız asıl mesajın göndericisinden geliyorsa uygular ve "Bu mesaj geri alındı" gösterir.
+- **Sunucu asıl mesajı iki tarafın arşivinden de siler** (ölçüldü). Geçmiş sorgusunda yalnız geri alma kaydı gelir: asıl mesaj bulunamasa da bu kayıttan "geri alındı" balonu üretin ve yerel depodaki metni silin.
+- **Bilinen güvenlik açığı:** ejabberd 26.9 silmeden önce göndereni doğrulamıyor. 1:1 konuşmanın karşı tarafı da, mesaj kimliğini kullanarak sizin mesajınızı sunucu arşivinden sildirebiliyor (ölçüldü, `poc/retract-probe.mjs`). Konuşmada olmayan kişi ve grup üyeleri (oda arşivi) sildiremiyor. Üretimden önce sunucu tarafında çözülmeli.
+
 ### Yazıyor bilgisi (XEP-0085, yalnız 1:1)
 
 ```xml
