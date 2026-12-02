@@ -1,0 +1,68 @@
+namespace ChatServer.Api;
+
+public sealed class ChatOptions
+{
+    public string XmppDomain { get; set; } = "localhost";
+    public string MucDomain { get; set; } = "conference.localhost";
+    public string WebSocketUrl { get; set; } = "ws://localhost:5280/ws";
+    public int XmppTokenMinutes { get; set; } = 60;
+    public int MaxGroupMembers { get; set; } = 30;
+    public int MaxGroupNameLength { get; set; } = 100;
+    public int DefaultRetentionDays { get; set; } = 30;
+}
+
+public sealed class EjabberdOptions
+{
+    public string ApiBaseUrl { get; set; } = "http://localhost:5281/api";
+    public string JwtSecret { get; set; } = "";
+}
+
+public sealed class RepzoneAuthOptions
+{
+    public string? Authority { get; set; }
+    public string? Issuer { get; set; }
+    public string? Audience { get; set; }
+    public string? SigningKey { get; set; }
+    public string UserIdClaim { get; set; } = "UserId";
+    public string TenantIdClaim { get; set; } = "TenantId";
+}
+
+public sealed class RetentionOptions
+{
+    public bool Enabled { get; set; } = true;
+    public string RunAtUtc { get; set; } = "02:00";
+    public int BatchSize { get; set; } = 5000;
+    public int CdnMaxAttempts { get; set; } = 5;
+    public int CdnBatchSize { get; set; } = 200;
+}
+
+public sealed class PushComponentOptions
+{
+    public bool Enabled { get; set; } = true;
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 5347;
+    public string Domain { get; set; } = "push.localhost";
+    public string Secret { get; set; } = "";
+}
+
+public sealed class FcmOptions
+{
+    public string? ProjectId { get; set; }
+    public string? ServiceAccountJson { get; set; }
+    public string? ServiceAccountJsonPath { get; set; }
+    public string ApiBaseUrl { get; set; } = "https://fcm.googleapis.com";
+}
+
+public sealed class PushOptions
+{
+    public string DefaultTitle { get; set; } = "Repzone";
+    public string DefaultBody { get; set; } = "Yeni mesaj";
+    public int MaxDevicesPerUser { get; set; } = 10;
+    public PushComponentOptions Component { get; set; } = new();
+    public FcmOptions Fcm { get; set; } = new();
+}
+
+public sealed class AdminOptions
+{
+    public string ApiKey { get; set; } = "";
+}

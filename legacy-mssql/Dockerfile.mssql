@@ -1,0 +1,26 @@
+FROM ghcr.io/processone/ejabberd:latest
+
+USER root
+
+ARG MSODBC_VERSION=18.7.2.1-1
+ARG MSODBC_GUID=5b705670-6f53-4df8-a084-d6c6098d95d7
+
+RUN set -eux; \
+    apk add --no-cache curl gnupg; \
+    case "$(uname -m)" in \
+      x86_64) arch=amd64 ;; \
+      aarch64|arm64) arch=arm64 ;; \
+      *) echo "unsupported arch"; exit 1 ;; \
+    esac; \
+    pkg="msodbcsql18_${MSODBC_VERSION}_${arch}.apk"; \
+    cd /tmp; \
+    curl -fSLO "https://download.microsoft.com/download/${MSODBC_GUID}/${pkg}"; \
+    curl -fSLO "https://download.microsoft.com/download/${MSODBC_GUID}/${pkg%.apk}.sig"; \
+    curl -fSL https://packages.microsoft.com/keys/microsoft.asc -o microsoft.asc; \
+    gpg --import microsoft.asc; \
+    gpg --verify "${pkg%.apk}.sig" "${pkg}"; \
+    apk add --no-cache --allow-untrusted "${pkg}"; \
+    rm -rf /tmp/* /root/.gnupg; \
+    apk del curl gnupg
+
+USER ejabberd

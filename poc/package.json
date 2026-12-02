@@ -1,0 +1,1 @@
+{ "name": "chatserver-poc", "private": true, "type": "module", "dependencies": { "@xmpp/client": "0.13.4" } }

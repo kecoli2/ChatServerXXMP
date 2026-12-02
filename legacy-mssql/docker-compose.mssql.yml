@@ -1,0 +1,26 @@
+services:
+  ejabberd:
+    build: ./ejabberd
+    image: chatserver-ejabberd:local
+    container_name: chat-ejabberd
+    restart: unless-stopped
+    environment:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      EJABBERD_MACRO_HOST: ${XMPP_DOMAIN:-localhost}
+      EJABBERD_MACRO_MUC_HOST: conference.${XMPP_DOMAIN:-localhost}
+      EJABBERD_MACRO_SQL_HOST: ${CHAT_DB_HOST:-host.docker.internal}
+      EJABBERD_MACRO_SQL_PORT: ${CHAT_DB_PORT:-1433}
+      EJABBERD_MACRO_SQL_DB: ${CHAT_DB_NAME:-ChatDb}
+      EJABBERD_MACRO_SQL_USER: ${CHAT_DB_USER:-chat_app}
+      EJABBERD_MACRO_SQL_PASSWORD: ${CHAT_DB_PASSWORD}
+    ports:
+      - "5222:5222"
+      - "5280:5280"
+      - "127.0.0.1:5281:5281"
+    volumes:
+      - ./ejabberd/conf/ejabberd.yml:/opt/ejabberd/conf/ejabberd.yml:ro
+      - ./ejabberd/conf/jwt.key:/opt/ejabberd/conf/jwt.key:ro
+      - ./ejabberd/conf/freetds.conf:/etc/freetds.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: chat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chatdb
+      POSTGRES_USER: chat_app
+      POSTGRES_PASSWORD: ${CHAT_PG_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - chat-pgdata:/var/lib/postgresql/data
+      - ./ejabberd/sql/pg.new.sql:/docker-entrypoint-initdb.d/01-ejabberd.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat_app -d chatdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ejabberd:
+    image: ghcr.io/processone/ejabberd:latest
+    container_name: chat-ejabberd
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      EJABBERD_MACRO_HOST: ${XMPP_DOMAIN:-localhost}
+      EJABBERD_MACRO_MUC_HOST: conference.${XMPP_DOMAIN:-localhost}
+      EJABBERD_MACRO_SQL_HOST: postgres
+      EJABBERD_MACRO_SQL_PORT: 5432
+      EJABBERD_MACRO_SQL_DB: chatdb
+      EJABBERD_MACRO_SQL_USER: chat_app
+      EJABBERD_MACRO_SQL_PASSWORD: ${CHAT_PG_PASSWORD}
+      EJABBERD_MACRO_PUSH_SECRET: ${PUSH_COMPONENT_SECRET}
+    ports:
+      - "5222:5222"
+      - "5280:5280"
+      - "127.0.0.1:5281:5281"
+    volumes:
+      - ./ejabberd/conf/ejabberd.yml:/opt/ejabberd/conf/ejabberd.yml:ro
+      - ./ejabberd/conf/jwt.key:/opt/ejabberd/conf/jwt.key:ro
+
+  api:
+    build: ./src/ChatServer.Api
+    image: chatserver-api:local
+    container_name: chat-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ejabberd:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__AutoMigrate: "true"
+      ConnectionStrings__ChatApi: "Server=host.docker.internal,1433;Database=ChatApi;User Id=chat_app;Password=${CHAT_DB_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      ConnectionStrings__ChatDb: "Host=postgres;Port=5432;Database=chatdb;Username=chat_app;Password=${CHAT_PG_PASSWORD}"
+      Ejabberd__ApiBaseUrl: "http://ejabberd:5281/api"
+      Ejabberd__JwtSecret: ${JWT_HS256_SECRET}
+      RepzoneAuth__SigningKey: ${DEV_REPZONE_SIGNING_KEY}
+      Admin__ApiKey: ${DEV_ADMIN_KEY}
+      Push__Component__Host: ejabberd
+      Push__Component__Secret: ${PUSH_COMPONENT_SECRET}
+    ports:
+      - "127.0.0.1:5290:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  chat-pgdata:

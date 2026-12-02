@@ -1,0 +1,83 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace ChatServer.Api.Services;
+
+public sealed class EjabberdException(string message) : Exception(message);
+
+public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
+{
+    private sealed record Reply(HttpStatusCode Status, string Body)
+    {
+        public bool Ok => (int)Status is >= 200 and < 300;
+    }
+
+    public async Task<bool> AccountExistsAsync(string user, string host, CancellationToken ct = default)
+    {
+        var r = await PostAsync("check_account", new { user, host }, ct);
+        return r.Ok && r.Body.Trim() == "0";
+    }
+
+    public async Task RegisterAsync(string user, string host, CancellationToken ct = default)
+    {
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var r = await PostAsync("register", new { user, host, password }, ct);
+        if (!r.Ok && r.Status != HttpStatusCode.Conflict)
+            throw new EjabberdException($"register failed: {(int)r.Status} {r.Body}");
+    }
+
+    public async Task EnsureAccountAsync(string user, string host, CancellationToken ct = default)
+    {
+        if (!await AccountExistsAsync(user, host, ct))
+            await RegisterAsync(user, host, ct);
+    }
+
+    public Task CreateRoomAsync(string room, string mucService, string host, string title, CancellationToken ct = default) =>
+        RescodeAsync("create_room_with_opts", new
+        {
+            name = room,
+            service = mucService,
+            host,
+            options = new[]
+            {
+                new { name = "title", value = title },
+                new { name = "persistent", value = "true" },
+                new { name = "members_only", value = "true" },
+                new { name = "public", value = "false" },
+                new { name = "public_list", value = "false" },
+                new { name = "anonymous", value = "false" },
+                new { name = "mam", value = "true" },
+            }
+        }, ct);
+
+    public Task SetAffiliationAsync(string room, string mucService, string user, string host, string affiliation, CancellationToken ct = default) =>
+        RescodeAsync("set_room_affiliation", new { room, service = mucService, user, host, affiliation }, ct);
+
+    public Task DestroyRoomAsync(string room, string mucService, CancellationToken ct = default) =>
+        RescodeAsync("destroy_room", new { name = room, service = mucService }, ct);
+
+    private async Task RescodeAsync(string command, object body, CancellationToken ct)
+    {
+        var r = await PostAsync(command, body, ct);
+        if (!r.Ok || r.Body.Trim() != "0")
+            throw new EjabberdException($"{command} failed: {(int)r.Status} {r.Body}");
+    }
+
+    private async Task<Reply> PostAsync(string command, object body, CancellationToken ct)
+    {
+        try
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var resp = await http.PostAsync(command, content, ct);
+            var text = await resp.Content.ReadAsStringAsync(ct);
+            return new Reply(resp.StatusCode, text);
+        }
+        catch (HttpRequestException ex)
+        {
+            log.LogError(ex, "ejabberd api unreachable ({Command})", command);
+            throw new EjabberdException($"{command}: ejabberd api unreachable");
+        }
+    }
+}

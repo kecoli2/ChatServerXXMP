@@ -1,0 +1,14 @@
+.env
+*.log
+bin/
+obj/
+.vs/
+ejabberd/conf/jwt.key
+ejabberd/conf/ejabberd.default.yml
+poc/node_modules
+api.log
+.variants/
+.variants-report.txt
+.variants-report2.txt
+.push-test.override.yml
+.push-test-api.log
