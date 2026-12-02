@@ -10,6 +10,8 @@ public enum PushResult
 
 public sealed record PushMessage(string Token, string Title, string Body, IReadOnlyDictionary<string, string> Data);
 
+public sealed record FcmCheckResult(bool Configured, string? ProjectId, bool AuthOk, int? ApiStatus, string Detail);
+
 public interface IPushSender
 {
     Task<PushResult> SendAsync(PushMessage message, CancellationToken ct);

@@ -20,6 +20,7 @@ public static class AdminEndpoints
         g.MapGet("/tenants/{tenantId:int}/users/{userId:int}/contacts", GetContacts);
         g.MapPost("/retention/run", RunRetention);
         g.MapPost("/groups/sync-subscriptions", SyncSubscriptions);
+        g.MapPost("/push/check", async (FcmPushSender fcm, CancellationToken ct) => Results.Ok(await fcm.CheckAsync(ct)));
     }
 
     private static async Task<IResult> RunRetention(RetentionRunner runner, bool? dryRun, int? tenantId, CancellationToken ct) =>

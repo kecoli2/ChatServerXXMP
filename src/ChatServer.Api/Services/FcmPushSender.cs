@@ -76,6 +76,68 @@ public sealed class FcmPushSender(
         }
     }
 
+    public async Task<FcmCheckResult> CheckAsync(CancellationToken ct)
+    {
+        ServiceAccount? account;
+        try
+        {
+            account = LoadAccount();
+        }
+        catch (Exception ex)
+        {
+            return new FcmCheckResult(false, null, false, null, $"service account unreadable: {ex.Message}");
+        }
+
+        var fcm = options.Value.Fcm;
+        var project = fcm.ProjectId ?? account?.ProjectId;
+        if (account is null || string.IsNullOrWhiteSpace(project))
+            return new FcmCheckResult(false, project, false, null, "FCM is not configured");
+
+        string accessToken;
+        try
+        {
+            accessToken = await GetAccessTokenAsync(account, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new FcmCheckResult(true, project, false, null, $"token exchange failed: {ex.Message}");
+        }
+
+        try
+        {
+            using var http = httpFactory.CreateClient();
+            http.Timeout = TimeSpan.FromSeconds(10);
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post, $"{fcm.ApiBaseUrl.TrimEnd('/')}/v1/projects/{project}/messages:send");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            var body = new
+            {
+                validate_only = true,
+                message = new { token = "validation-only-token", notification = new { title = "check", body = "check" } }
+            };
+            request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+            using var response = await http.SendAsync(request, ct);
+            var status = (int)response.StatusCode;
+            var text = await response.Content.ReadAsStringAsync(ct);
+            var detail = status switch
+            {
+                200 => "accepted",
+                400 when text.Contains("INVALID_ARGUMENT", StringComparison.Ordinal) =>
+                    "credentials and project are valid (dummy token rejected as expected)",
+                401 => "unauthorized: access token was rejected",
+                403 => "permission denied: enable the Firebase Cloud Messaging API (v1) and check the service account role",
+                404 => "project or endpoint not found",
+                _ => text.Length > 200 ? text[..200] : text
+            };
+            return new FcmCheckResult(true, project, true, status, detail);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new FcmCheckResult(true, project, true, null, $"FCM request failed: {ex.Message}");
+        }
+    }
+
     private ServiceAccount? LoadAccount()
     {
         if (_account is not null) return _account;

@@ -33,7 +33,8 @@ builder.Services.AddScoped<RetentionRunner>();
 builder.Services.AddHostedService<RetentionBackgroundService>();
 builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push"));
 builder.Services.AddHttpClient();
-builder.Services.AddSingleton<IPushSender, FcmPushSender>();
+builder.Services.AddSingleton<FcmPushSender>();
+builder.Services.AddSingleton<IPushSender>(sp => sp.GetRequiredService<FcmPushSender>());
 builder.Services.AddSingleton<PushDispatcher>();
 builder.Services.AddHostedService<XmppPushComponent>();
 

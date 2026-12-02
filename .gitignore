@@ -12,3 +12,5 @@ api.log
 .variants-report2.txt
 .push-test.override.yml
 .push-test-api.log
+docker-compose.override.yml
+secrets/

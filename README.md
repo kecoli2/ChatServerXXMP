@@ -48,7 +48,20 @@ Günlük (`Retention:RunAtUtc`) ve elle çalışır. Tenant'ın `RetentionDays` 
 
 ## Push bildirimi
 
-ejabberd `mod_push` (XEP-0357) bildirim gerektiğinde `push.localhost` bileşenine yayın yapar; API bu bileşen olarak bağlanır, cihazı `node` ile bulur, FCM HTTP v1 ile iletir. İçerik sızdırılmaz (sabit gövde, başlıkta gönderen adı). FCM için `Push:Fcm:ServiceAccountJson` (veya `...JsonPath`) ve `ProjectId` gerekir; yoksa bildirimler loglanıp atlanır.
+ejabberd `mod_push` (XEP-0357) bildirim gerektiğinde `push.localhost` bileşenine yayın yapar; API bu bileşen olarak bağlanır, cihazı `node` ile bulur, FCM HTTP v1 ile iletir. İçerik sızdırılmaz (sabit gövde, başlıkta gönderen adı). FCM için `Push:Fcm:ServiceAccountJsonPath` (veya `...ServiceAccountJson`) gerekir; proje kimliği JSON'dan okunur. Yoksa bildirimler loglanıp atlanır.
+
+Yerelde servis hesabı dosyası repoya girmeyen bir `docker-compose.override.yml` ile konteynere salt-okunur bağlanır (compose bunu otomatik yükler):
+
+```yaml
+services:
+  api:
+    environment:
+      Push__Fcm__ServiceAccountJsonPath: /run/secrets/fcm-service-account.json
+    volumes:
+      - "<yerel-yol>/firebase-service-account.json:/run/secrets/fcm-service-account.json:ro"
+```
+
+Yapılandırmayı doğrulamak için `POST /admin/push/check` (`X-Admin-Key`): OAuth belirteci alır ve `validate_only` ile sahte bir token'a FCM isteği yapar. Gerçek bildirim göndermez; `authOk: true` ve `apiStatus: 400` kimlik bilgileri ile projenin geçerli olduğunu gösterir.
 
 ### Grup push (MUC/Sub, XEP-0369)
 
