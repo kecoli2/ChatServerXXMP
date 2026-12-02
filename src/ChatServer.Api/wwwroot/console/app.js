@@ -15,6 +15,9 @@
   const STATES = { sent: '✓ gönderildi', delivered: '✓✓ teslim edildi', read: '✓✓ okundu' };
   const MAX_LEN = 2000;
   const STORE = 'chatconsole.accounts';
+  const CDN_IMAGES = 'https://cdn.repzone.com/images/';
+  const AVATAR_COLORS = ['#5b6ee1', '#0f9d8a', '#d9822b', '#c0507a', '#7a58c1', '#2f855a', '#b7791f', '#3182ce'];
+  const brokenImages = new Set();
 
   const state = { accounts: [], activeId: null, tab: 'chat' };
 
@@ -32,6 +35,29 @@
     }
     for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return e;
+  }
+
+  function cdnUrl(path, tenantId) {
+    if (!path) return null;
+    if (/^https?:\/\//i.test(path)) return path;
+    let p = path.replace(/^\/+/, '').replace(/^t\//, '');
+    if (!p.includes('/')) p = `${tenantId}/MasterData/Representative/${p}`;
+    return CDN_IMAGES + 'xs/' + p.split('/').map(encodeURIComponent).join('/');
+  }
+
+  function avatar(name, path, tenantId, { dot, small, title } = {}) {
+    const words = String(name || '?').trim().split(/\s+/);
+    const initials = (words.length > 1 ? words[0][0] + words.at(-1)[0] : words[0].slice(0, 1)).toLocaleUpperCase('tr');
+    const hash = [...String(name)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 0);
+    const box = el('span', { class: 'avatar' + (small ? ' sm' : ''), style: `background:${AVATAR_COLORS[hash % AVATAR_COLORS.length]}`, title }, initials);
+    const url = cdnUrl(path, tenantId);
+    if (url && !brokenImages.has(url)) {
+      const img = el('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
+      img.addEventListener('error', () => { brokenImages.add(url); img.remove(); });
+      box.append(img);
+    }
+    if (dot) box.append(el('span', { class: 'dot ' + dot }));
+    return box;
   }
 
   let toastTimer;
@@ -89,8 +115,8 @@
     return {
       id: `${tenantId}:${userId}`, userId: Number(userId), tenantId, email: email || '', label, token,
       session: null, xmpp: null, status: 'offline', myBare: '', myLocal: '',
-      myShow: 'available', myStatus: '', presence: {},
-      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {},
+      myShow: 'available', myStatus: '', presence: {}, photo: c.PhotoPath || '',
+      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {}, photos: {},
       activeChat: null, activeGroup: null, creatingGroup: false, log: [], refreshTimer: null,
     };
   }
@@ -178,7 +204,10 @@
 
   async function loadContacts(acc, refresh = false) {
     acc.contacts = await api(acc, 'GET', '/chat/contacts' + (refresh ? '?refresh=true' : ''));
-    for (const c of acc.contacts) acc.names[c.jid.split('@')[0]] = c.displayName;
+    for (const c of acc.contacts) {
+      acc.names[c.jid.split('@')[0]] = c.displayName;
+      acc.photos[c.jid.split('@')[0]] = c.photoPath;
+    }
     if (acc.id === state.activeId) { renderChatList(acc); renderGroupsList(acc); }
   }
 
@@ -535,7 +564,7 @@
     box.replaceChildren(...conv.msgs.map((m, i) => {
       const st = conv.type === 'chat' && m.out ? stateOf(m, i) : null;
       return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') },
-        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, acc.names[m.who] || m.who || 'oda') : null,
+        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || m.who || 'oda', acc.photos[m.who], acc.tenantId, { small: true }), acc.names[m.who] || m.who || 'oda') : null,
         m.body,
         el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null));
     }));
@@ -550,7 +579,9 @@
     const send = async () => { const t = input.value; input.value = ''; conv.draft = ''; count.textContent = `0/${MAX_LEN}`; await sendText(acc, conv, t); };
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     const pane = el('div', { class: 'pane' },
-      el('div', { class: 'head' }, el('div', { class: 't' }, conv.title),
+      el('div', { class: 'head' },
+        avatar(conv.title, conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : null, acc.tenantId),
+        el('div', { class: 't' }, conv.title),
         conv.type === 'chat' ? el('span', { class: 'muted' + (conv.typing ? ' typing' : ''), id: 'peerState' }, peerLabel(acc, conv)) : null,
         el('span', { class: 'muted' }, conv.jid)),
       extra || null,
@@ -573,7 +604,7 @@
     box.replaceChildren(...state.accounts.map(acc => {
       const unread = Object.values(acc.convs).reduce((n, c) => n + c.unread, 0);
       return el('div', { class: 'account' + (acc.id === state.activeId ? ' active' : ''), onclick: () => { state.activeId = acc.id; render(); } },
-        el('span', { class: 'dot ' + acc.status }),
+        avatar(acc.label, acc.photo, acc.tenantId, { dot: acc.status }),
         el('div', { class: 'name' }, acc.label, el('div', { class: 'sub' }, acc.myBare || acc.email || acc.id)),
         unread ? el('span', { class: 'badge' }, unread) : null,
         el('button', { class: 'x', title: 'Kaldır', onclick: (e) => { e.stopPropagation(); removeAccount(acc.id); } }, '×'));
@@ -596,7 +627,7 @@
         const p = presenceOf(acc, c.jid);
         const mark = last && last.out ? STATES[outStates(conv)(last, conv.msgs.length - 1)].split(' ')[0] + ' ' : '';
         return el('div', { class: 'item' + (acc.activeChat === conv.key ? ' active' : ''), title: presenceText(acc, c.jid), onclick: () => openConv(acc, conv.key, 'chat') },
-          el('span', { class: 'dot p-' + p.show }),
+          avatar(c.displayName, c.photoPath, acc.tenantId, { dot: 'p-' + p.show }),
           el('div', { class: 'name' }, c.displayName,
             el('div', { class: 'meta preview' }, presenceText(acc, c.jid)),
             conv.typing ? el('div', { class: 'meta preview typing' }, 'yazıyor…') : last ? el('div', { class: 'meta preview' }, mark + last.body) : null),
@@ -628,6 +659,7 @@
         const conv = getConv(acc, key, { type: 'group', jid: g.roomJid, title: g.name });
         conv.title = g.name;
         return el('div', { class: 'item' + (acc.activeGroup === key ? ' active' : ''), onclick: () => openConv(acc, key, 'groups') },
+          avatar(g.name, null, acc.tenantId),
           el('div', { class: 'name' }, g.name, el('div', { class: 'meta' }, `${g.memberCount} üye${g.isOwner ? ' · sahibi siz' : ''}`)),
           conv.unread ? el('span', { class: 'badge' }, conv.unread) : null);
       }));
