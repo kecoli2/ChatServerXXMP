@@ -20,6 +20,8 @@ public sealed class RepzoneApiOptions
     public string TeamPath { get; set; } = "/api/Auth/Info/Team";
     public int CacheMinutes { get; set; } = 5;
     public bool AutoProvision { get; set; }
+    public int PlatformHeader { get; set; }
+    public string AppVersion { get; set; } = "1.14.0";
 }
 
 public sealed class DevOptions
@@ -44,6 +46,12 @@ public sealed class RepzoneAuthOptions
     public string FullNameClaim { get; set; } = "FullName";
     public string RoleClaim { get; set; } = "Role";
     public string PhotoPathClaim { get; set; } = "PhotoPath";
+
+    public string[] IssuerList => Split(Issuer);
+    public string[] AudienceList => Split(Audience);
+
+    private static string[] Split(string? value) =>
+        (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
 public sealed class RetentionOptions

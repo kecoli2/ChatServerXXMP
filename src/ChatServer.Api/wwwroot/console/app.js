@@ -63,6 +63,7 @@
     if (!res.ok) {
       const err = new Error((json && (json.error || json.title)) || `HTTP ${res.status}`);
       err.status = res.status;
+      err.detail = json && json.detail;
       throw err;
     }
     return json;
@@ -86,8 +87,25 @@
     };
   }
 
-  async function addAccount(token, email) {
+  function checkProblems(check) {
+    if (!check) return [];
+    const p = [];
+    if (!check.signatureValid) p.push("imza doğrulanamadı (DEV_REPZONE_SIGNING_KEY bu API'nin JWTSecret'i olmalı)");
+    if (!check.issuerAccepted) p.push(`issuer "${check.issuer}" kabul listesinde değil (REPZONE_ISSUER)`);
+    if (!check.audienceAccepted) p.push(`audience "${check.audience}" kabul listesinde değil (REPZONE_AUDIENCE)`);
+    if (!check.hasUserIdClaim || !check.hasTenantIdClaim) p.push('UserId/TenantId claim yok');
+    return p;
+  }
+
+  function tokenSummary(acc) {
+    if (!acc.tokenCheck) return '';
+    const problems = checkProblems(acc.tokenCheck);
+    return problems.length ? `⚠ token: ${problems.join('; ')}` : `token ✓ (issuer ${acc.tokenCheck.issuer})`;
+  }
+
+  async function addAccount(token, email, check) {
     const acc = newAccount(token, email);
+    acc.tokenCheck = check || null;
     if (!acc.userId) { toast('Token geçersiz (UserId/TenantId yok)', true); return; }
     const old = state.accounts.find(a => a.id === acc.id);
     if (old) await removeAccount(old.id, false);
@@ -95,6 +113,9 @@
     state.activeId = acc.id;
     saveAccounts();
     render();
+    const problems = checkProblems(check);
+    if (check) log(acc, problems.length ? 'err' : 'api', 'token tanılama: ' + JSON.stringify({ ...check, claimNames: undefined }));
+    if (problems.length) toast(`Token sorunu: ${problems.join('; ')}`, true);
     await connect(acc);
   }
 
@@ -477,6 +498,7 @@
     $('#workspaceHeader').replaceChildren(
       el('span', { class: 'title' }, acc.label),
       el('span', { class: 'muted' }, `${acc.myBare || '...'} · ${acc.status}`),
+      el('span', { class: 'muted', style: 'font-size:11px' }, tokenSummary(acc)),
       el('span', { style: 'flex:1' }),
       el('button', { class: 'secondary', onclick: () => connect(acc) }, 'Yeniden bağlan'));
     for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === state.tab);
@@ -494,9 +516,9 @@
     try {
       const r = await api(null, 'POST', '/dev/repzone/login', { email, password });
       $('#loginPassword').value = '';
-      await addAccount(r.accessToken, email);
+      await addAccount(r.accessToken, email, r.check);
     } catch (err) {
-      toast(err.message === 'repzone_api_not_configured' ? 'Repzone API adresi ayarlı değil (REPZONE_API_BASE_URL)' : `Giriş başarısız: ${err.message}`, true);
+      toast(err.message === 'repzone_api_not_configured' ? 'Repzone API adresi ayarlı değil (REPZONE_API_BASE_URL)' : `Giriş başarısız: ${err.detail || err.message}`, true);
     }
   });
   $('#tokenAdd').addEventListener('click', async () => {
@@ -508,7 +530,7 @@
   (async () => {
     try {
       const cfg = await api(null, 'GET', '/dev/config');
-      $('#serverInfo').textContent = `Repzone API: ${cfg.repzoneApiConfigured ? 'ayarlı' : 'AYARLI DEĞİL'} · otomatik hazırlama: ${cfg.autoProvision ? 'açık' : 'kapalı'}`;
+      $('#serverInfo').textContent = `Repzone API: ${cfg.repzoneApiConfigured ? cfg.repzoneApiBaseUrl : 'AYARLI DEĞİL'} · otomatik hazırlama: ${cfg.autoProvision ? 'açık' : 'kapalı'}`;
     } catch { $('#serverInfo').textContent = 'Sunucu bilgisi alınamadı'; }
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE) || '[]');

@@ -7,6 +7,8 @@ import http from "node:http";
 const ROOT = "C:/ChatServer";
 const env = Object.fromEntries(fs.readFileSync(`${ROOT}/.env`, "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const API = "http://localhost:5290";
+import { requireFakeRepzone } from "./guard.mjs";
+await requireFakeRepzone(API);
 const FAKE_PORT = 18090;
 const OVERRIDE = `${ROOT}/.push-test.override.yml`;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

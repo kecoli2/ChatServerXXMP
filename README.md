@@ -85,7 +85,11 @@ Kimin kiminle yazabileceği Repzone API'sinden gelir. Chat API, istek sahibinin 
 | `REPZONE_API_BASE_URL` | Repzone API adresi (konteynerden erişilebilir olmalı) |
 | `REPZONE_API_AUTOPROVISION` | `true`: kullanıcı ve tenant otomatik hazırlanır |
 | `DEV_REPZONE_SIGNING_KEY` | O API'nin `JWTSecret` değeri (kendin `.env`'e yaz) |
-| `REPZONE_ISSUER`, `REPZONE_AUDIENCE` | O ortamın JWT issuer/audience değerleri |
+| `REPZONE_ISSUER`, `REPZONE_AUDIENCE` | O ortamın JWT issuer/audience değerleri (virgülle birden fazla yazılabilir) |
+
+**Fake / gerçek mod.** `.env` içinde iki profil durur: `FAKE_REPZONE_*` (sahte Repzone API'si, testler için) ve `REAL_REPZONE_*` (gerçek dev API'si). `bash scripts/repzone-mode.sh fake|real` etkin değerleri (`REPZONE_API_BASE_URL`, `DEV_REPZONE_SIGNING_KEY`, issuer, audience) yazıp API'yi yeniden oluşturur. Otomatik testler (`api-e2e`, `retention-test`, `directory-test`, `push-test`) uydurma kimliklerle token ürettikleri için **yalnızca fake modda** çalışır; gerçek modda başlamayı reddeder, böylece gerçek API'ye sahte token gitmez.
+
+Konsolda gerçek hesapla girince hesabın yanında token tanılaması görünür (imza, issuer, audience). Uyuşmayan bir şey varsa hangi `.env` değerinin düzeltileceğini söyler.
 
 ## Test konsolu
 

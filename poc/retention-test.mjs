@@ -4,6 +4,8 @@ import fs from "node:fs";
 
 const env = Object.fromEntries(fs.readFileSync(new URL("../.env", import.meta.url), "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const API = "http://localhost:5290";
+import { requireFakeRepzone } from "./guard.mjs";
+await requireFakeRepzone(API);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const token = (t, u) => {
   const h = b64({ alg: "HS256", typ: "JWT" }), p = b64({ iss: "http://localhost:5001", aud: "http://localhost:5001", UserId: String(u), TenantId: String(t), exp: Math.floor(Date.now() / 1000) + 3600 });

@@ -5,6 +5,8 @@ import fs from "node:fs";
 
 const env = Object.fromEntries(fs.readFileSync("C:/ChatServer/.env", "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const API = "http://localhost:5290";
+import { requireFakeRepzone } from "./guard.mjs";
+await requireFakeRepzone(API);
 const FAKE = "http://localhost:18095";
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const results = [];

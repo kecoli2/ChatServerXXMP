@@ -4,6 +4,8 @@ import fs from "node:fs";
 
 const env = Object.fromEntries(fs.readFileSync(new URL("../.env", import.meta.url), "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const API = process.env.API_URL ?? "http://localhost:5290";
+import { requireFakeRepzone } from "./guard.mjs";
+await requireFakeRepzone(API);
 const ADMIN = env.DEV_ADMIN_KEY;
 const DEV_KEY = env.DEV_REPZONE_SIGNING_KEY;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");

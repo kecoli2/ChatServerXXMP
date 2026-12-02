@@ -73,10 +73,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     if (!string.IsNullOrWhiteSpace(auth.Authority)) o.Authority = auth.Authority;
     o.TokenValidationParameters = new TokenValidationParameters
     {
-        ValidateIssuer = !string.IsNullOrWhiteSpace(auth.Issuer) || !string.IsNullOrWhiteSpace(auth.Authority),
-        ValidIssuer = auth.Issuer,
-        ValidateAudience = !string.IsNullOrWhiteSpace(auth.Audience),
-        ValidAudience = auth.Audience,
+        ValidateIssuer = auth.IssuerList.Length > 0 || !string.IsNullOrWhiteSpace(auth.Authority),
+        ValidIssuers = auth.IssuerList,
+        ValidateAudience = auth.AudienceList.Length > 0,
+        ValidAudiences = auth.AudienceList,
         ValidateLifetime = true,
         ClockSkew = TimeSpan.FromMinutes(1),
         ValidateIssuerSigningKey = true,
