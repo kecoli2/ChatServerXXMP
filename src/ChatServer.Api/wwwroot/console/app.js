@@ -8,6 +8,9 @@
   const NS_RECEIPTS = 'urn:xmpp:receipts';
   const NS_MARKERS = 'urn:xmpp:chat-markers:0';
   const NS_HINTS = 'urn:xmpp:hints';
+  const NS_STATES = 'http://jabber.org/protocol/chatstates';
+  const CHAT_STATES = ['composing', 'paused', 'active', 'inactive', 'gone'];
+  const PAUSE_AFTER = 5000, REPEAT_COMPOSING = 20000, TYPING_EXPIRES = 60000;
   const SHOWS = { available: 'Çevrimiçi', chat: 'Sohbete açık', away: 'Uzakta', xa: 'Uzun süre uzakta', dnd: 'Rahatsız etmeyin', offline: 'Çevrimdışı' };
   const STATES = { sent: '✓ gönderildi', delivered: '✓✓ teslim edildi', read: '✓✓ okundu' };
   const MAX_LEN = 2000;
@@ -288,12 +291,59 @@
     return (SHOWS[p.show] || p.show) + (p.status ? ' · ' + p.status : '');
   }
 
+  const peerLabel = (acc, conv) => conv.typing ? 'yazıyor…' : presenceText(acc, conv.jid);
+
   function refreshPresenceViews(acc) {
     if (acc.id !== state.activeId) return;
     renderChatList(acc);
     const conv = viewingConv(acc);
     const label = $('#peerState');
-    if (label && conv && conv.type === 'chat') label.textContent = presenceText(acc, conv.jid);
+    if (label && conv && conv.type === 'chat') {
+      label.textContent = peerLabel(acc, conv);
+      label.classList.toggle('typing', !!conv.typing);
+    }
+  }
+
+  function setTyping(acc, conv, on) {
+    clearTimeout(conv.typingTimer);
+    if (on) conv.typingTimer = setTimeout(() => setTyping(acc, conv, false), TYPING_EXPIRES);
+    if (!!conv.typing === on) return;
+    conv.typing = on;
+    refreshPresenceViews(acc);
+  }
+
+  function applyChatState(acc, msg) {
+    if (msg.attrs.type !== 'chat') return false;
+    const name = CHAT_STATES.find(n => msg.getChild(n, NS_STATES));
+    if (!name) return false;
+    const from = (msg.attrs.from || '').split('/')[0];
+    if (from !== acc.myBare) setTyping(acc, chatConv(acc, from), name === 'composing');
+    return !msg.getChildText('body');
+  }
+
+  async function sendState(acc, conv, name) {
+    if (acc.status !== 'online') return;
+    try {
+      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id: uid() }, xml(name, { xmlns: NS_STATES }), xml('no-store', { xmlns: NS_HINTS })));
+    } catch (e) { log(acc, 'err', `${name}: ${e.message || e}`); }
+  }
+
+  function stopComposing(acc, conv, notify = true) {
+    clearTimeout(conv.pauseTimer);
+    if (!conv.composingSince) return;
+    conv.composingSince = 0;
+    if (notify) sendState(acc, conv, 'paused');
+  }
+
+  function userTyped(acc, conv, text) {
+    if (conv.type !== 'chat') return;
+    if (!text.trim()) { stopComposing(acc, conv); return; }
+    if (!conv.composingSince || Date.now() - conv.composingSince > REPEAT_COMPOSING) {
+      conv.composingSince = Date.now();
+      sendState(acc, conv, 'composing');
+    }
+    clearTimeout(conv.pauseTimer);
+    conv.pauseTimer = setTimeout(() => stopComposing(acc, conv), PAUSE_AFTER);
   }
 
   function handlePresence(acc, st) {
@@ -309,6 +359,8 @@
     const map = acc.presence[bare] || (acc.presence[bare] = {});
     if (type === 'unavailable') delete map[res];
     else map[res] = { show: st.getChildText('show') || 'available', status: st.getChildText('status') || '' };
+    const conv = acc.convs['chat:' + bare];
+    if (conv && !Object.keys(map).length) setTyping(acc, conv, false);
     refreshPresenceViews(acc);
   }
 
@@ -355,6 +407,7 @@
       return;
     }
     if (st.getChild('result', NS_MAM) || st.attrs.type === 'error') return;
+    if (applyChatState(acc, st)) return;
     if (applyMarks(acc, st)) return;
     if (!st.getChildText('body')) return;
     addIncoming(acc, st, st, false);
@@ -443,8 +496,9 @@
     if (conv.type === 'group') {
       await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id }, xml('body', {}, text)));
     } else {
+      stopComposing(acc, conv, false);
       await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id }, xml('body', {}, text),
-        xml('request', { xmlns: NS_RECEIPTS }), xml('markable', { xmlns: NS_MARKERS })));
+        xml('request', { xmlns: NS_RECEIPTS }), xml('markable', { xmlns: NS_MARKERS }), xml('active', { xmlns: NS_STATES })));
       pushMsg(acc, conv, { who: '', out: true, body: text, id, ts: Date.now(), keys: ['m:' + id] });
     }
   }
@@ -492,12 +546,12 @@
     const input = el('textarea', { rows: 2, maxlength: MAX_LEN, placeholder: 'Mesaj yazın (Enter: gönder, Shift+Enter: yeni satır)' });
     input.value = conv.draft || '';
     const count = el('div', { class: 'count' }, `${input.value.length}/${MAX_LEN}`);
-    input.addEventListener('input', () => { conv.draft = input.value; count.textContent = `${input.value.length}/${MAX_LEN}`; });
+    input.addEventListener('input', () => { conv.draft = input.value; count.textContent = `${input.value.length}/${MAX_LEN}`; userTyped(acc, conv, input.value); });
     const send = async () => { const t = input.value; input.value = ''; conv.draft = ''; count.textContent = `0/${MAX_LEN}`; await sendText(acc, conv, t); };
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     const pane = el('div', { class: 'pane' },
       el('div', { class: 'head' }, el('div', { class: 't' }, conv.title),
-        conv.type === 'chat' ? el('span', { class: 'muted', id: 'peerState' }, presenceText(acc, conv.jid)) : null,
+        conv.type === 'chat' ? el('span', { class: 'muted' + (conv.typing ? ' typing' : ''), id: 'peerState' }, peerLabel(acc, conv)) : null,
         el('span', { class: 'muted' }, conv.jid)),
       extra || null,
       el('div', { class: 'messages', id: 'msgs' }),
@@ -545,7 +599,7 @@
           el('span', { class: 'dot p-' + p.show }),
           el('div', { class: 'name' }, c.displayName,
             el('div', { class: 'meta preview' }, presenceText(acc, c.jid)),
-            last ? el('div', { class: 'meta preview' }, mark + last.body) : null),
+            conv.typing ? el('div', { class: 'meta preview typing' }, 'yazıyor…') : last ? el('div', { class: 'meta preview' }, mark + last.body) : null),
           el('div', { class: 'right' },
             last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
             conv.unread ? el('span', { class: 'badge' }, conv.unread) : null));

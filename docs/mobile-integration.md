@@ -163,6 +163,20 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - Kişi listesindeki birinden `type="subscribe"` gelirse `subscribed` dönün (normalde gelmez).
 - Bağlantı habersiz koparsa akış yönetimi oturumu bir süre (varsayılan 300 sn) canlı tutar; bu sürede kişi çevrimiçi görünebilir. Uygulamadan çıkarken `<presence type="unavailable"/>` gönderip akışı düzgün kapatın.
 
+### Yazıyor bilgisi (XEP-0085, yalnız 1:1)
+
+```xml
+<message type="chat" to="t7u201@localhost" id="<uuid>">
+  <composing xmlns="http://jabber.org/protocol/chatstates"/>
+  <no-store xmlns="urn:xmpp:hints"/>
+</message>
+```
+
+- Yazmaya başlayınca `composing`, duraklayınca (konsolda 5 sn) veya metin silinince `<paused/>` (aynı biçimde) gönderin.
+- Gövdeli mesaja `<active xmlns="http://jabber.org/protocol/chatstates"/>` ekleyin; ayrıca `paused` gerekmez.
+- Gösterge şu durumlarda kalkar: `paused`, `active`, `inactive`, `gone`, o kişiden mesaj gelmesi, kişinin `unavailable` olması. `paused` kaybolabileceği için alıcı bir zaman aşımı da koymalı (konsolda 60 sn); uzun yazarken `composing`'i yaklaşık 20 sn'de bir yineleyin.
+- `no-store` sayesinde arşive yazılmaz ve sonradan teslim edilmez.
+
 ## 5. Grup sohbeti: odaya KATILMAYIN
 
 **Kural: istemci MUC odasına hiç katılmaz (presence göndermez).** Üyelikte API sizin yerinize aboneliği yönetir. Nedeni ölçüldü: odaya katılan bir istemcinin bağlantısı sert kopunca (uygulama öldürülürse, ağ düşerse) oda onu yaklaşık 300 saniye "katılımcı" sayar ve aynı kullanıcının yeni oturumuna oda mesajı vermez. Katılmadan hem alma hem gönderme çalışır.

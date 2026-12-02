@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { requireFakeRepzone } from "./guard.mjs";
 
 const env = Object.fromEntries(fs.readFileSync("C:/ChatServer/.env", "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
-const API = "http://localhost:5290";
+const API = process.env.CHAT_API ?? "http://localhost:5290";
 await requireFakeRepzone(API);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -84,13 +84,24 @@ const mam = await archive(a, sRep.jid);
 check("Gonderenin arsivinde teslim bilgisi saklaniyor", mam.some(m => m.getChild("received", "urn:xmpp:receipts")?.attrs.id === id));
 check("Gonderenin arsivinde okundu bilgisi saklaniyor", mam.some(m => m.getChild("displayed", "urn:xmpp:chat-markers:0")?.attrs.id === id));
 
+const NS_STATES = "http://jabber.org/protocol/chatstates";
+const typing = (name) => a.send(xml("message", { type: "chat", to: sRep.jid, id: crypto.randomUUID() }, xml(name, { xmlns: NS_STATES }), xml("no-store", { xmlns: "urn:xmpp:hints" })));
+const hasState = (list) => list.some(s => s.is("message") && s.getChild("composing", NS_STATES));
+await typing("composing");
+await sleep(800);
+check("Yaziyor bilgisi cevrimici aliciya ulasti", hasState(b.stanzas));
+check("Yaziyor bilgisi arsive yazilmiyor", !(await archive(a, sRep.jid)).some(m => m.getChild("composing", NS_STATES)));
+
 await b.stop();
 await sleep(800);
 check("Temsilci cikinca amir unavailable aldi", presencesFrom(a, sRep.jid).at(-1)?.attrs.type === "unavailable");
 
+await typing("composing");
+await sleep(800);
 const b2 = await connect(sRep);
 await b2.send(xml("presence"));
-await sleep(800);
+await sleep(1200);
+check("Cevrimdisiyken gelen yaziyor bilgisi sonradan teslim edilmiyor", !hasState(b2.stanzas));
 a.stanzas.length = 0; b2.stanzas.length = 0;
 await call("PUT", "/admin/tenants/7/users/201/contacts", { admin: true, body: { contactUserIds: [203] } });
 const sRep3 = await session(await login("rep3@demo.test"));
