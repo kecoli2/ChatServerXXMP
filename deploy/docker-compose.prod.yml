@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:3540c0362c809df084ffac0ae69fe794515f9de92692f02178bcdce0ef0302ac
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chatdb
+      POSTGRES_USER: chat_app
+      POSTGRES_PASSWORD: ${CHAT_PG_PASSWORD:?CHAT_PG_PASSWORD is required}
+    volumes:
+      - chat-pgdata:/var/lib/postgresql/data
+      - ../ejabberd/sql/pg.new.sql:/docker-entrypoint-initdb.d/01-ejabberd.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat_app -d chatdb"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  ejabberd:
+    image: ghcr.io/processone/ejabberd@sha256:1842577c33c8088ea15a2a7f940a7b8ffcfb09a4d1c0e713caf03df663f3b069
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      EJABBERD_MACRO_HOST: ${XMPP_DOMAIN:?XMPP_DOMAIN is required}
+      EJABBERD_MACRO_MUC_HOST: conference.${XMPP_DOMAIN}
+      EJABBERD_MACRO_SQL_HOST: postgres
+      EJABBERD_MACRO_SQL_PORT: 5432
+      EJABBERD_MACRO_SQL_DB: chatdb
+      EJABBERD_MACRO_SQL_USER: chat_app
+      EJABBERD_MACRO_SQL_PASSWORD: ${CHAT_PG_PASSWORD}
+      EJABBERD_MACRO_PUSH_SECRET: ${PUSH_COMPONENT_SECRET:?PUSH_COMPONENT_SECRET is required}
+    ports:
+      - "${XMPP_C2S_PORT:-5222}:5222"
+    volumes:
+      - ./ejabberd.prod.yml:/opt/ejabberd/conf/ejabberd.yml:ro
+      - ${EJABBERD_JWT_KEY_FILE:?EJABBERD_JWT_KEY_FILE is required}:/opt/ejabberd/conf/jwt.key:ro
+      - ${TLS_CERT_DIR:?TLS_CERT_DIR is required}:/opt/ejabberd/conf/tls:ro
+
+  api:
+    image: ${API_IMAGE:-chatserver-api:local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ejabberd:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__ChatApi: ${CHAT_API_CONNECTION:?CHAT_API_CONNECTION is required}
+      ConnectionStrings__ChatDb: "Host=postgres;Port=5432;Database=chatdb;Username=chat_app;Password=${CHAT_PG_PASSWORD}"
+      Ejabberd__ApiBaseUrl: "http://ejabberd:5281/api"
+      Ejabberd__JwtSecret: ${JWT_HS256_SECRET:?JWT_HS256_SECRET is required}
+      RepzoneAuth__SigningKey: ${REPZONE_JWT_SIGNING_KEY:?REPZONE_JWT_SIGNING_KEY is required}
+      RepzoneAuth__Issuer: ${REPZONE_ISSUER:-https://portal.repzone.com}
+      RepzoneAuth__Audience: ${REPZONE_AUDIENCE:-https://portal.repzone.com}
+      Admin__ApiKey: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+      Chat__XmppDomain: ${XMPP_DOMAIN}
+      Chat__MucDomain: conference.${XMPP_DOMAIN}
+      Chat__WebSocketUrl: wss://${XMPP_DOMAIN}/ws
+      Push__Component__Enabled: ${PUSH_COMPONENT_ENABLED:-true}
+      Push__Component__Host: ejabberd
+      Push__Component__Domain: push.chat.internal
+      Push__Component__Secret: ${PUSH_COMPONENT_SECRET}
+      Push__Fcm__ServiceAccountJsonPath: /run/secrets/fcm-service-account.json
+    volumes:
+      - ${FCM_SERVICE_ACCOUNT_FILE:?FCM_SERVICE_ACCOUNT_FILE is required}:/run/secrets/fcm-service-account.json:ro
+
+  proxy:
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      ejabberd:
+        condition: service_healthy
+    environment:
+      XMPP_DOMAIN: ${XMPP_DOMAIN}
+      ADMIN_ALLOW_CIDR: ${ADMIN_ALLOW_CIDR:-127.0.0.1/32}
+      NGINX_ENVSUBST_FILTER: ^(XMPP|ADMIN)_
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_CERT_DIR}:/etc/nginx/certs:ro
+
+volumes:
+  chat-pgdata:

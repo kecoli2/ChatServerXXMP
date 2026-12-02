@@ -10,7 +10,7 @@ public static class DeviceEndpoints
 {
     public static void Map(WebApplication app)
     {
-        var g = app.MapGroup("/chat/devices").RequireAuthorization();
+        var g = app.MapGroup("/chat/devices").RequireAuthorization().RequireRateLimiting("chat");
         g.MapGet("", List);
         g.MapPost("", Register);
         g.MapDelete("/{id:guid}", Delete);

@@ -1,0 +1,256 @@
+﻿IF OBJECT_ID(N'[chat].[__EFMigrationsHistory]') IS NULL
+BEGIN
+    IF SCHEMA_ID(N'chat') IS NULL EXEC(N'CREATE SCHEMA [chat];');
+    CREATE TABLE [chat].[__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    IF SCHEMA_ID(N'chat') IS NULL EXEC(N'CREATE SCHEMA [chat];');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[Tenants] (
+        [Id] int NOT NULL,
+        [Name] nvarchar(200) NOT NULL,
+        [RetentionDays] int NOT NULL,
+        [IsActive] bit NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [UpdatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_Tenants] PRIMARY KEY ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[Attachments] (
+        [Id] uniqueidentifier NOT NULL,
+        [TenantId] int NOT NULL,
+        [UploaderUserId] int NOT NULL,
+        [Path] nvarchar(1024) NOT NULL,
+        [ConversationType] nvarchar(16) NOT NULL,
+        [ConversationId] nvarchar(64) NOT NULL,
+        [SizeBytes] bigint NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [ExpiredAt] datetime2 NULL,
+        [DeletedAt] datetime2 NULL,
+        [DeleteAttempts] int NOT NULL,
+        [LastError] nvarchar(500) NULL,
+        CONSTRAINT [PK_Attachments] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_Attachments_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [chat].[Tenants] ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[Groups] (
+        [Id] uniqueidentifier NOT NULL,
+        [TenantId] int NOT NULL,
+        [Name] nvarchar(200) NOT NULL,
+        [OwnerUserId] int NOT NULL,
+        [RoomName] nvarchar(64) NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [DeletedAt] datetime2 NULL,
+        CONSTRAINT [PK_Groups] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_Groups_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [chat].[Tenants] ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[Users] (
+        [TenantId] int NOT NULL,
+        [UserId] int NOT NULL,
+        [JidLocal] nvarchar(64) NOT NULL,
+        [DisplayName] nvarchar(200) NOT NULL,
+        [Role] nvarchar(50) NULL,
+        [PhotoPath] nvarchar(1024) NULL,
+        [IsActive] bit NOT NULL,
+        [XmppRegistered] bit NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [UpdatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_Users] PRIMARY KEY ([TenantId], [UserId]),
+        CONSTRAINT [FK_Users_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [chat].[Tenants] ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[ContactRules] (
+        [TenantId] int NOT NULL,
+        [UserId] int NOT NULL,
+        [ContactUserId] int NOT NULL,
+        CONSTRAINT [PK_ContactRules] PRIMARY KEY ([TenantId], [UserId], [ContactUserId]),
+        CONSTRAINT [FK_ContactRules_Users_TenantId_ContactUserId] FOREIGN KEY ([TenantId], [ContactUserId]) REFERENCES [chat].[Users] ([TenantId], [UserId]),
+        CONSTRAINT [FK_ContactRules_Users_TenantId_UserId] FOREIGN KEY ([TenantId], [UserId]) REFERENCES [chat].[Users] ([TenantId], [UserId])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE TABLE [chat].[GroupMembers] (
+        [GroupId] uniqueidentifier NOT NULL,
+        [UserId] int NOT NULL,
+        [TenantId] int NOT NULL,
+        [IsOwner] bit NOT NULL,
+        [JoinedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_GroupMembers] PRIMARY KEY ([GroupId], [UserId]),
+        CONSTRAINT [FK_GroupMembers_Groups_GroupId] FOREIGN KEY ([GroupId]) REFERENCES [chat].[Groups] ([Id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_GroupMembers_Users_TenantId_UserId] FOREIGN KEY ([TenantId], [UserId]) REFERENCES [chat].[Users] ([TenantId], [UserId])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE INDEX [IX_Attachments_ExpiredAt_DeletedAt] ON [chat].[Attachments] ([ExpiredAt], [DeletedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE INDEX [IX_Attachments_TenantId_CreatedAt] ON [chat].[Attachments] ([TenantId], [CreatedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE INDEX [IX_ContactRules_TenantId_ContactUserId] ON [chat].[ContactRules] ([TenantId], [ContactUserId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE INDEX [IX_GroupMembers_TenantId_UserId] ON [chat].[GroupMembers] ([TenantId], [UserId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Groups_RoomName] ON [chat].[Groups] ([RoomName]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE INDEX [IX_Groups_TenantId_DeletedAt] ON [chat].[Groups] ([TenantId], [DeletedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Users_JidLocal] ON [chat].[Users] ([JidLocal]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202132435_Initial'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202132435_Initial', N'10.0.15');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202133750_Devices'
+)
+BEGIN
+    CREATE TABLE [chat].[Devices] (
+        [Id] uniqueidentifier NOT NULL,
+        [TenantId] int NOT NULL,
+        [UserId] int NOT NULL,
+        [Platform] nvarchar(16) NOT NULL,
+        [FcmToken] nvarchar(512) NOT NULL,
+        [PushNode] nvarchar(64) NOT NULL,
+        [PushSecret] nvarchar(64) NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [UpdatedAt] datetime2 NOT NULL,
+        [LastPushAt] datetime2 NULL,
+        CONSTRAINT [PK_Devices] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_Devices_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [chat].[Tenants] ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202133750_Devices'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Devices_FcmToken] ON [chat].[Devices] ([FcmToken]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202133750_Devices'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Devices_PushNode] ON [chat].[Devices] ([PushNode]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202133750_Devices'
+)
+BEGIN
+    CREATE INDEX [IX_Devices_TenantId_UserId] ON [chat].[Devices] ([TenantId], [UserId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202133750_Devices'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202133750_Devices', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

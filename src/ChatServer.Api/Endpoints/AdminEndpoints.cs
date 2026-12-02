@@ -11,7 +11,7 @@ public static class AdminEndpoints
 {
     public static void Map(WebApplication app)
     {
-        var g = app.MapGroup("/admin").AddEndpointFilter(AdminKeyFilter);
+        var g = app.MapGroup("/admin").AddEndpointFilter(AdminKeyFilter).RequireRateLimiting("admin");
         g.MapPut("/tenants/{tenantId:int}", UpsertTenant);
         g.MapGet("/tenants/{tenantId:int}", GetTenant);
         g.MapPut("/tenants/{tenantId:int}/users/{userId:int}", UpsertUser);

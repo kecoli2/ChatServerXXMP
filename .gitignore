@@ -14,3 +14,4 @@ api.log
 .push-test-api.log
 docker-compose.override.yml
 secrets/
+deploy/.env.prod

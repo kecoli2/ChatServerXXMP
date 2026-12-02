@@ -9,8 +9,8 @@ public static class ChatEndpoints
 {
     public static void Map(WebApplication app)
     {
-        var g = app.MapGroup("/chat").RequireAuthorization();
-        g.MapPost("/session", Session);
+        var g = app.MapGroup("/chat").RequireAuthorization().RequireRateLimiting("chat");
+        g.MapPost("/session", Session).RequireRateLimiting("session");
         g.MapGet("/contacts", Contacts);
         g.MapPost("/attachments", RegisterAttachment);
     }

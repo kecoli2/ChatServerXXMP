@@ -14,6 +14,12 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
         public bool Ok => (int)Status is >= 200 and < 300;
     }
 
+    public async Task<bool> StatusAsync(CancellationToken ct = default)
+    {
+        var r = await PostAsync("status", new { }, ct);
+        return r.Ok;
+    }
+
     public async Task<bool> AccountExistsAsync(string user, string host, CancellationToken ct = default)
     {
         var r = await PostAsync("check_account", new { user, host }, ct);

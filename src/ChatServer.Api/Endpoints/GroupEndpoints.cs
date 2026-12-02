@@ -9,7 +9,7 @@ public static class GroupEndpoints
 {
     public static void Map(WebApplication app)
     {
-        var g = app.MapGroup("/chat/groups").RequireAuthorization();
+        var g = app.MapGroup("/chat/groups").RequireAuthorization().RequireRateLimiting("chat");
         g.MapGet("", List);
         g.MapPost("", Create);
         g.MapGet("/{id:guid}", Detail);

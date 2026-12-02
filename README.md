@@ -74,6 +74,10 @@ API, grup oluştururken ve üye eklerken her üyeyi odaya **abone** eder (`urn:x
 - Zarflı mesaj kullanıcının kendi MAM arşivine de yazılır; grup geçmişi için oda MAM'i sorgulanmalıdır.
 - Grup push'unda başlık grup adıdır, gövde sabittir. ejabberd bildirimde yalnızca oda JID'ini iletir, **gönderen adı gösterilemez**.
 
+## Üretim
+
+`deploy/` altında üretim kurulum paketi vardır (sertleştirilmiş ejabberd yapılandırması, nginx, compose, şema betiği, kılavuz): [deploy/README.md](deploy/README.md).
+
 ## Test
 
 `poc/` altındaki betikler çalışan yığına karşı uçtan uca testtir (`cd poc && npm install`):

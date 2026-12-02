@@ -62,6 +62,13 @@ public sealed class PushOptions
     public FcmOptions Fcm { get; set; } = new();
 }
 
+public sealed class RateLimitOptions
+{
+    public int ChatPerMinute { get; set; } = 600;
+    public int SessionPerMinute { get; set; } = 60;
+    public int AdminPerMinute { get; set; } = 120;
+}
+
 public sealed class AdminOptions
 {
     public string ApiKey { get; set; } = "";

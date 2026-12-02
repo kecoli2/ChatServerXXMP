@@ -1,14 +1,35 @@
+using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 using ChatServer.Api;
 using ChatServer.Api.Data;
 using ChatServer.Api.Endpoints;
 using ChatServer.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var problems = StartupValidation.Check(builder.Configuration, builder.Environment);
+if (problems.Count > 0)
+    throw new InvalidOperationException("Invalid production configuration:\n - " + string.Join("\n - ", problems));
+
+if (builder.Environment.IsProduction())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole();
+}
+
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.AddServerHeader = false;
+    o.Limits.MaxRequestBodySize = 64 * 1024;
+});
 
 builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection("Chat"));
 builder.Services.Configure<EjabberdOptions>(builder.Configuration.GetSection("Ejabberd"));
@@ -62,7 +83,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 
+var limits = builder.Configuration.GetSection("RateLimit").Get<RateLimitOptions>() ?? new RateLimitOptions();
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    string UserKey(HttpContext c) => c.User.Identity?.IsAuthenticated == true
+        ? $"u:{c.User.FindFirstValue(auth.TenantIdClaim)}:{c.User.FindFirstValue(auth.UserIdClaim)}"
+        : $"ip:{c.Connection.RemoteIpAddress}";
+
+    FixedWindowRateLimiterOptions Window(int permit) => new()
+    {
+        PermitLimit = permit,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0,
+        AutoReplenishment = true
+    };
+
+    o.AddPolicy("chat", c => RateLimitPartition.GetFixedWindowLimiter(UserKey(c), _ => Window(limits.ChatPerMinute)));
+    o.AddPolicy("session", c => RateLimitPartition.GetFixedWindowLimiter(UserKey(c), _ => Window(limits.SessionPerMinute)));
+    o.AddPolicy("admin", c => RateLimitPartition.GetFixedWindowLimiter($"ip:{c.Connection.RemoteIpAddress}", _ => Window(limits.AdminPerMinute)));
+});
+
+if (builder.Configuration.GetValue<bool>("Proxy:UseForwardedHeaders"))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownIPNetworks.Clear();
+        o.KnownProxies.Clear();
+    });
+}
+
+builder.Services.AddProblemDetails();
+
 var app = builder.Build();
+
+if (builder.Configuration.GetValue<bool>("Proxy:UseForwardedHeaders"))
+    app.UseForwardedHeaders();
+
+app.UseExceptionHandler();
 
 if (builder.Configuration.GetValue<bool>("Database:AutoMigrate"))
 {
@@ -89,8 +149,41 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/ready", async (ChatDbContext db, EjabberdClient ejabberd, IConfiguration cfg, CancellationToken ct) =>
+{
+    var checks = new Dictionary<string, string>();
+
+    async Task Check(string name, Func<Task<bool>> probe)
+    {
+        try
+        {
+            checks[name] = await probe() ? "ok" : "fail";
+        }
+        catch
+        {
+            checks[name] = "fail";
+        }
+    }
+
+    await Check("chatApiDb", () => db.Database.CanConnectAsync(ct));
+    await Check("ejabberd", () => ejabberd.StatusAsync(ct));
+    await Check("chatDb", async () =>
+    {
+        await using var conn = new NpgsqlConnection(cfg.GetConnectionString("ChatDb"));
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT 1", conn);
+        await cmd.ExecuteScalarAsync(ct);
+        return true;
+    });
+
+    var ok = checks.Values.All(v => v == "ok");
+    return Results.Json(new { status = ok ? "ok" : "degraded", checks }, statusCode: ok ? 200 : 503);
+});
+
 ChatEndpoints.Map(app);
 GroupEndpoints.Map(app);
 DeviceEndpoints.Map(app);
