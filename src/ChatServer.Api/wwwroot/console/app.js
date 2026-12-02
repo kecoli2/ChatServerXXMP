@@ -5,7 +5,11 @@
   const NS_DELAY = 'urn:xmpp:delay';
   const NS_SID = 'urn:xmpp:sid:0';
   const NS_EVENT = 'http://jabber.org/protocol/pubsub#event';
-  const NS_MUC = 'http://jabber.org/protocol/muc';
+  const NS_RECEIPTS = 'urn:xmpp:receipts';
+  const NS_MARKERS = 'urn:xmpp:chat-markers:0';
+  const NS_HINTS = 'urn:xmpp:hints';
+  const SHOWS = { available: 'Çevrimiçi', chat: 'Sohbete açık', away: 'Uzakta', xa: 'Uzun süre uzakta', dnd: 'Rahatsız etmeyin', offline: 'Çevrimdışı' };
+  const STATES = { sent: '✓ gönderildi', delivered: '✓✓ teslim edildi', read: '✓✓ okundu' };
   const MAX_LEN = 2000;
   const STORE = 'chatconsole.accounts';
 
@@ -71,7 +75,7 @@
 
   function saveAccounts() {
     try {
-      sessionStorage.setItem(STORE, JSON.stringify(state.accounts.map(a => ({ id: a.id, email: a.email, token: a.token, label: a.label }))));
+      sessionStorage.setItem(STORE, JSON.stringify(state.accounts.map(a => ({ id: a.id, email: a.email, token: a.token, label: a.label, myShow: a.myShow, myStatus: a.myStatus }))));
     } catch { }
   }
 
@@ -82,7 +86,8 @@
     return {
       id: `${tenantId}:${userId}`, userId: Number(userId), tenantId, email: email || '', label, token,
       session: null, xmpp: null, status: 'offline', myBare: '', myLocal: '',
-      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {}, joined: new Set(),
+      myShow: 'available', myStatus: '', presence: {},
+      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {},
       activeChat: null, activeGroup: null, creatingGroup: false, log: [], refreshTimer: null,
     };
   }
@@ -148,17 +153,19 @@
 
     const c = client({ service: acc.session.webSocketUrl, domain: acc.session.domain, username: acc.myLocal, password: acc.session.token });
     acc.xmpp = c;
-    acc.joined = new Set();
+    acc.presence = {};
     c.on('input', x => log(acc, 'in', x));
     c.on('output', x => log(acc, 'out', x));
     c.on('error', e => log(acc, 'err', 'xmpp: ' + (e && e.message ? e.message : e)));
-    c.on('offline', () => { if (acc.xmpp === c) { acc.status = 'offline'; acc.joined = new Set(); renderAccounts(); } });
+    c.on('offline', () => { if (acc.xmpp === c) { acc.status = 'offline'; acc.presence = {}; renderAccounts(); refreshPresenceViews(acc); } });
     c.on('online', async () => {
       acc.status = 'online';
-      await c.send(xml('presence'));
+      await sendPresence(acc);
       renderAccounts();
       await Promise.allSettled([loadContacts(acc), loadGroups(acc)]);
       if (acc.id === state.activeId) render();
+      await sleep(1000);
+      await loadRecent(acc);
     });
     c.on('stanza', st => onStanza(acc, st));
     clearInterval(acc.refreshTimer);
@@ -185,8 +192,124 @@
   }
 
   function getConv(acc, key, init) {
-    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', ...init };
+    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), readSent: null, ...init };
     return acc.convs[key];
+  }
+
+  const chatConv = (acc, peer) => getConv(acc, 'chat:' + peer, { type: 'chat', jid: peer, title: acc.names[peer.split('@')[0]] || peer });
+
+  function outStates(conv) {
+    let readUpTo = -1;
+    conv.msgs.forEach((m, i) => { if (m.out && conv.readIds.has(m.id)) readUpTo = i; });
+    return (m, i) => i <= readUpTo ? 'read' : conv.deliveredIds.has(m.id) ? 'delivered' : 'sent';
+  }
+
+  async function sendMark(acc, peer, name, xmlns, id) {
+    try {
+      await acc.xmpp.send(xml('message', { type: 'chat', to: peer, id: uid() }, xml(name, { xmlns, id }), xml('store', { xmlns: NS_HINTS })));
+    } catch (e) { log(acc, 'err', `${name}: ${e.message || e}`); }
+  }
+
+  function markRead(acc, conv) {
+    if (!conv || conv.type !== 'chat' || acc.status !== 'online' || document.hidden) return;
+    if (acc.id !== state.activeId || viewingConv(acc) !== conv) return;
+    const last = [...conv.msgs].reverse().find(m => !m.out && m.markable && m.id);
+    if (!last || conv.readSent === last.id) return;
+    conv.readSent = last.id;
+    sendMark(acc, conv.jid, 'displayed', NS_MARKERS, last.id);
+  }
+
+  function applyMarks(acc, msg) {
+    const received = msg.getChild('received', NS_RECEIPTS);
+    const displayed = msg.getChild('displayed', NS_MARKERS);
+    if (!received && !displayed) return false;
+    const from = (msg.attrs.from || '').split('/')[0];
+    const to = (msg.attrs.to || '').split('/')[0];
+    if (from === acc.myBare) {
+      if (displayed) chatConv(acc, to).readSent = displayed.attrs.id;
+      return true;
+    }
+    const conv = chatConv(acc, from);
+    if (received) conv.deliveredIds.add(received.attrs.id);
+    if (displayed) { conv.deliveredIds.add(displayed.attrs.id); conv.readIds.add(displayed.attrs.id); }
+    if (acc.id === state.activeId) { if (viewingConv(acc) === conv) updateMessages(acc); renderChatList(acc); }
+    return true;
+  }
+
+  function chatMessage(acc, msg, extra) {
+    const bare = (msg.attrs.from || '').split('/')[0];
+    const out = bare === acc.myBare;
+    return {
+      peer: out ? (msg.attrs.to || '').split('/')[0] : bare,
+      m: { who: '', out, body: msg.getChildText('body'), id: msg.attrs.id, markable: !!msg.getChild('markable', NS_MARKERS), ...extra },
+    };
+  }
+
+  function addArchived(acc, it, conv) {
+    if (applyMarks(acc, it.msg)) return;
+    if (!it.msg.getChildText('body')) return;
+    const ts = it.stamp ? Date.parse(it.stamp) : Date.now();
+    const keys = ['a:' + it.id];
+    if (it.msg.attrs.id) keys.push('m:' + it.msg.attrs.id);
+    if (conv && conv.type === 'group') {
+      const res = (it.msg.attrs.from || '').split('/')[1];
+      pushMsg(acc, conv, { who: res || '', out: res === acc.myLocal, body: it.msg.getChildText('body'), ts, keys, hist: true });
+      return;
+    }
+    if (it.msg.attrs.type !== 'chat') return;
+    const { peer, m } = chatMessage(acc, it.msg, { ts, keys, hist: true });
+    pushMsg(acc, conv || chatConv(acc, peer), m);
+  }
+
+  async function loadRecent(acc) {
+    if (!acc.xmpp || acc.status !== 'online') return;
+    try {
+      for (const it of await mamQuery(acc, { max: 200 })) addArchived(acc, it);
+      if (acc.id === state.activeId) { renderChatList(acc); updateMessages(acc); markRead(acc, viewingConv(acc)); }
+    } catch (e) { log(acc, 'err', 'MAM (son yazışmalar): ' + (e.message || e)); }
+  }
+
+  async function sendPresence(acc) {
+    const kids = [];
+    if (acc.myShow !== 'available') kids.push(xml('show', {}, acc.myShow));
+    if (acc.myStatus) kids.push(xml('status', {}, acc.myStatus));
+    await acc.xmpp.send(xml('presence', {}, ...kids));
+  }
+
+  function presenceOf(acc, jid) {
+    const all = Object.values(acc.presence[jid] || {});
+    if (!all.length) return { show: 'offline', status: '' };
+    const rank = ['dnd', 'chat', 'available', 'away', 'xa'];
+    return all.sort((a, b) => rank.indexOf(a.show) - rank.indexOf(b.show))[0];
+  }
+
+  function presenceText(acc, jid) {
+    const p = presenceOf(acc, jid);
+    return (SHOWS[p.show] || p.show) + (p.status ? ' · ' + p.status : '');
+  }
+
+  function refreshPresenceViews(acc) {
+    if (acc.id !== state.activeId) return;
+    renderChatList(acc);
+    const conv = viewingConv(acc);
+    const label = $('#peerState');
+    if (label && conv && conv.type === 'chat') label.textContent = presenceText(acc, conv.jid);
+  }
+
+  function handlePresence(acc, st) {
+    const [bare, res = ''] = (st.attrs.from || '').split('/');
+    const type = st.attrs.type;
+    if (type === 'error') { toast(`${acc.label}: presence hatası`, true); return; }
+    if (bare === acc.myBare) return;
+    if (type === 'subscribe') {
+      if (acc.contacts.some(c => c.jid === bare)) acc.xmpp.send(xml('presence', { to: bare, type: 'subscribed' }));
+      return;
+    }
+    if (type && type !== 'unavailable') return;
+    const map = acc.presence[bare] || (acc.presence[bare] = {});
+    if (type === 'unavailable') delete map[res];
+    else map[res] = { show: st.getChildText('show') || 'available', status: st.getChildText('status') || '' };
+    refreshPresenceViews(acc);
   }
 
   function keysOf(msg, outer) {
@@ -206,8 +329,8 @@
     conv.msgs.push(m);
     conv.msgs.sort((a, b) => a.ts - b.ts);
     const visible = acc.id === state.activeId && viewingConv(acc) === conv;
-    if (visible) updateMessages(acc);
-    else if (!m.out && !m.hist) conv.unread++;
+    if (visible) { updateMessages(acc); if (!m.out && !m.hist) markRead(acc, conv); }
+    if ((!visible || document.hidden) && !m.out && !m.hist) conv.unread++;
     if (acc.id === state.activeId) { renderChatList(acc); renderGroupsList(acc); }
     renderAccounts();
     return true;
@@ -221,7 +344,7 @@
 
   function onStanza(acc, st) {
     if (st.is('message')) return handleMessage(acc, st);
-    if (st.is('presence') && st.attrs.type === 'error') toast(`${acc.label}: presence hatası`, true);
+    if (st.is('presence')) handlePresence(acc, st);
   }
 
   function handleMessage(acc, st) {
@@ -232,6 +355,7 @@
       return;
     }
     if (st.getChild('result', NS_MAM) || st.attrs.type === 'error') return;
+    if (applyMarks(acc, st)) return;
     if (!st.getChildText('body')) return;
     addIncoming(acc, st, st, false);
   }
@@ -241,16 +365,16 @@
     if (!body) return;
     const from = msg.attrs.from || outer.attrs.from || '';
     const [bare, res] = from.split('/');
-    const ts = Date.now();
+    const delay = msg.getChild('delay', NS_DELAY);
+    const ts = delay ? Date.parse(delay.attrs.stamp) : Date.now();
     if (msg.attrs.type === 'groupchat') {
       ensureGroupKnown(acc, bare);
       const conv = getConv(acc, 'group:' + bare, { type: 'group', jid: bare, title: groupTitle(acc, bare) });
       pushMsg(acc, conv, { who: res || '', out: res === acc.myLocal, body, ts, keys: keysOf(msg, outer), env: envelope });
     } else {
-      const out = bare === acc.myBare;
-      const peer = out ? (msg.attrs.to || '').split('/')[0] : bare;
-      const conv = getConv(acc, 'chat:' + peer, { type: 'chat', jid: peer, title: acc.names[peer.split('@')[0]] || peer });
-      pushMsg(acc, conv, { who: '', out, body, ts, keys: keysOf(msg, outer) });
+      const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer) });
+      if (!m.out && m.id && msg.getChild('request', NS_RECEIPTS)) sendMark(acc, peer, 'received', NS_RECEIPTS, m.id);
+      pushMsg(acc, chatConv(acc, peer), m);
     }
   }
 
@@ -271,14 +395,14 @@
     return acc.groups.find(g => g.roomJid === roomJid)?.name || roomJid;
   }
 
-  async function mamQuery(acc, { to, withJid }) {
+  async function mamQuery(acc, { to, withJid, max = 50 }) {
     const queryid = uid();
     const fields = [xml('field', { var: 'FORM_TYPE', type: 'hidden' }, xml('value', {}, NS_MAM))];
     if (withJid) fields.push(xml('field', { var: 'with' }, xml('value', {}, withJid)));
     const iq = xml('iq', { type: 'set', ...(to ? { to } : {}) },
       xml('query', { xmlns: NS_MAM, queryid },
         xml('x', { xmlns: 'jabber:x:data', type: 'submit' }, ...fields),
-        xml('set', { xmlns: 'http://jabber.org/protocol/rsm' }, xml('max', {}, '50'), xml('before'))));
+        xml('set', { xmlns: 'http://jabber.org/protocol/rsm' }, xml('max', {}, String(max)), xml('before'))));
     const items = [];
     const handler = (st) => {
       const r = st.is('message') && st.getChild('result', NS_MAM);
@@ -300,18 +424,10 @@
     if (conv.loaded || !acc.xmpp || acc.status !== 'online') return;
     conv.loaded = true;
     try {
-      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid } : { withJid: conv.jid });
-      for (const it of items) {
-        const body = it.msg.getChildText('body');
-        if (!body) continue;
-        const [bare, res] = (it.msg.attrs.from || '').split('/');
-        const keys = ['a:' + it.id];
-        if (it.msg.attrs.id) keys.push('m:' + it.msg.attrs.id);
-        const ts = it.stamp ? Date.parse(it.stamp) : Date.now();
-        if (conv.type === 'group') pushMsg(acc, conv, { who: res || '', out: res === acc.myLocal, body, ts, keys, hist: true });
-        else pushMsg(acc, conv, { who: '', out: bare === acc.myBare, body, ts, keys, hist: true });
-      }
+      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid } : { withJid: conv.jid, max: 200 });
+      for (const it of items) addArchived(acc, it, conv);
       updateMessages(acc);
+      markRead(acc, conv);
     } catch (e) {
       conv.loaded = false;
       log(acc, 'err', 'MAM: ' + (e.message || e));
@@ -327,22 +443,48 @@
     if (conv.type === 'group') {
       await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id }, xml('body', {}, text)));
     } else {
-      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id }, xml('body', {}, text)));
-      pushMsg(acc, conv, { who: '', out: true, body: text, ts: Date.now(), keys: ['m:' + id] });
+      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id }, xml('body', {}, text),
+        xml('request', { xmlns: NS_RECEIPTS }), xml('markable', { xmlns: NS_MARKERS })));
+      pushMsg(acc, conv, { who: '', out: true, body: text, id, ts: Date.now(), keys: ['m:' + id] });
     }
   }
 
   const fmtTime = (ts) => new Date(ts).toLocaleTimeString('tr-TR');
+  const fmtWhen = (ts) => new Date(ts).toDateString() === new Date().toDateString()
+    ? new Date(ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+    : new Date(ts).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' });
+
+  function presenceBar(acc) {
+    const show = el('select', {}, ...['available', 'away', 'dnd'].map(v => el('option', { value: v }, SHOWS[v])));
+    show.value = acc.myShow;
+    const text = el('input', { placeholder: 'Durum mesajı', maxlength: 140 });
+    text.value = acc.myStatus;
+    const apply = async () => {
+      acc.myShow = show.value;
+      acc.myStatus = text.value.trim();
+      saveAccounts();
+      if (acc.status !== 'online') return;
+      await sendPresence(acc);
+      toast('Durum güncellendi');
+    };
+    show.addEventListener('change', apply);
+    text.addEventListener('keydown', e => { if (e.key === 'Enter') apply(); });
+    return el('div', { id: 'presenceBar' }, show, text, el('button', { class: 'secondary', onclick: apply }, 'Uygula'));
+  }
 
   function updateMessages(acc) {
     const box = $('#msgs');
     const conv = viewingConv(acc);
     if (!box || !conv) return;
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-    box.replaceChildren(...conv.msgs.map(m => el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') },
-      conv.type === 'group' && !m.out ? el('div', { class: 'who' }, acc.names[m.who] || m.who || 'oda') : null,
-      m.body,
-      el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : '')))));
+    const stateOf = outStates(conv);
+    box.replaceChildren(...conv.msgs.map((m, i) => {
+      const st = conv.type === 'chat' && m.out ? stateOf(m, i) : null;
+      return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') },
+        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, acc.names[m.who] || m.who || 'oda') : null,
+        m.body,
+        el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null));
+    }));
     if (stick) box.scrollTop = box.scrollHeight;
   }
 
@@ -354,7 +496,9 @@
     const send = async () => { const t = input.value; input.value = ''; conv.draft = ''; count.textContent = `0/${MAX_LEN}`; await sendText(acc, conv, t); };
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     const pane = el('div', { class: 'pane' },
-      el('div', { class: 'head' }, el('div', { class: 't' }, conv.title), el('span', { class: 'muted' }, conv.jid)),
+      el('div', { class: 'head' }, el('div', { class: 't' }, conv.title),
+        conv.type === 'chat' ? el('span', { class: 'muted', id: 'peerState' }, presenceText(acc, conv.jid)) : null,
+        el('span', { class: 'muted' }, conv.jid)),
       extra || null,
       el('div', { class: 'messages', id: 'msgs' }),
       el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));
@@ -367,6 +511,7 @@
     conv.unread = 0;
     render();
     await loadHistory(acc, conv);
+    markRead(acc, conv);
   }
 
   function renderAccounts() {
@@ -384,16 +529,28 @@
   function renderChatList(acc) {
     const box = $('#listChat');
     if (!box) return;
+    const rows = acc.contacts.map(c => {
+      const conv = getConv(acc, 'chat:' + c.jid, { type: 'chat', jid: c.jid, title: c.displayName });
+      conv.title = c.displayName;
+      return { c, conv, last: conv.msgs.at(-1) };
+    }).sort((a, b) => (b.last?.ts || 0) - (a.last?.ts || 0) || a.c.displayName.localeCompare(b.c.displayName, 'tr'));
+    const scroll = box.scrollTop;
     box.replaceChildren(
-      el('div', { class: 'toolbar' }, el('button', { class: 'secondary', onclick: async () => { try { await loadContacts(acc, true); toast('Kişiler Repzone API\'sinden yenilendi'); } catch (e) { toast(e.message, true); } } }, 'Yenile (Repzone)')),
+      el('div', { class: 'toolbar' }, el('button', { class: 'secondary', onclick: async () => { try { await loadContacts(acc, true); await sendPresence(acc); toast('Kişiler Repzone API\'sinden yenilendi'); } catch (e) { toast(e.message, true); } } }, 'Yenile (Repzone)')),
       ...(acc.contacts.length ? [] : [el('div', { class: 'muted' }, 'Kişi yok. Repzone ekibinizde kullanıcı olmayabilir.')]),
-      ...acc.contacts.map(c => {
-        const key = 'chat:' + c.jid;
-        const conv = getConv(acc, key, { type: 'chat', jid: c.jid, title: c.displayName });
-        return el('div', { class: 'item' + (acc.activeChat === key ? ' active' : ''), onclick: () => openConv(acc, key, 'chat') },
-          el('div', { class: 'name' }, c.displayName, el('div', { class: 'meta' }, c.role || '')),
-          conv.unread ? el('span', { class: 'badge' }, conv.unread) : null);
+      ...rows.map(({ c, conv, last }) => {
+        const p = presenceOf(acc, c.jid);
+        const mark = last && last.out ? STATES[outStates(conv)(last, conv.msgs.length - 1)].split(' ')[0] + ' ' : '';
+        return el('div', { class: 'item' + (acc.activeChat === conv.key ? ' active' : ''), title: presenceText(acc, c.jid), onclick: () => openConv(acc, conv.key, 'chat') },
+          el('span', { class: 'dot p-' + p.show }),
+          el('div', { class: 'name' }, c.displayName,
+            el('div', { class: 'meta preview' }, presenceText(acc, c.jid)),
+            last ? el('div', { class: 'meta preview' }, mark + last.body) : null),
+          el('div', { class: 'right' },
+            last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
+            conv.unread ? el('span', { class: 'badge' }, conv.unread) : null));
       }));
+    box.scrollTop = scroll;
   }
 
   function renderChatTab(acc) {
@@ -500,6 +657,7 @@
       el('span', { class: 'muted' }, `${acc.myBare || '...'} · ${acc.status}`),
       el('span', { class: 'muted', style: 'font-size:11px' }, tokenSummary(acc)),
       el('span', { style: 'flex:1' }),
+      presenceBar(acc),
       el('button', { class: 'secondary', onclick: () => connect(acc) }, 'Yeniden bağlan'));
     for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === state.tab);
     for (const t of ['chat', 'groups', 'log']) $('#tab-' + t).hidden = state.tab !== t;
@@ -525,7 +683,22 @@
     const t = $('#tokenInput').value.trim();
     if (t) { $('#tokenInput').value = ''; await addAccount(t, ''); }
   });
-  for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => { state.tab = b.dataset.tab; render(); });
+  for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => {
+    state.tab = b.dataset.tab;
+    render();
+    const acc = active();
+    if (acc) markRead(acc, viewingConv(acc));
+  });
+  document.addEventListener('visibilitychange', () => {
+    const acc = active();
+    if (!acc || document.hidden) return;
+    const conv = viewingConv(acc);
+    if (!conv) return;
+    conv.unread = 0;
+    markRead(acc, conv);
+    renderAccounts();
+    if (state.tab === 'chat') renderChatList(acc);
+  });
 
   (async () => {
     try {
@@ -536,6 +709,8 @@
       const saved = JSON.parse(sessionStorage.getItem(STORE) || '[]');
       for (const s of saved) {
         const acc = newAccount(s.token, s.email);
+        acc.myShow = s.myShow || 'available';
+        acc.myStatus = s.myStatus || '';
         state.accounts.push(acc);
         state.activeId = state.activeId || acc.id;
       }

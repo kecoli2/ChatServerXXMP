@@ -17,7 +17,7 @@ public static class ChatEndpoints
 
     private static async Task<IResult> Session(
         HttpContext http, CallerResolver caller, EjabberdClient ejabberd, XmppTokenService tokens,
-        ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct)
+        RosterSyncService roster, ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct)
     {
         var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
@@ -32,18 +32,21 @@ public static class ChatEndpoints
             await db.SaveChangesAsync(ct);
         }
 
+        await roster.SyncAsync(me, force: true, ct);
+
         var jid = $"{me.JidLocal}@{o.XmppDomain}";
         var (token, expiresAt) = tokens.Issue(jid);
         return Results.Ok(new SessionResponse(jid, token, expiresAt, o.WebSocketUrl, o.XmppDomain, o.MucDomain, o.XmppHost, o.XmppPort));
     }
 
     private static async Task<IResult> Contacts(
-        HttpContext http, CallerResolver caller, ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct,
-        bool refresh = false)
+        HttpContext http, CallerResolver caller, RosterSyncService roster, ChatDbContext db,
+        IOptions<ChatOptions> chat, CancellationToken ct, bool refresh = false)
     {
         var c = await caller.ResolveAsync(http, ct, refresh);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
+        await roster.SyncAsync(me, refresh, ct);
 
         var rows = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
             .AsNoTracking()
@@ -52,8 +55,11 @@ public static class ChatEndpoints
             .ToListAsync(ct);
 
         var domain = chat.Value.XmppDomain;
-        return Results.Ok(rows.Select(r => new ContactDto(r.UserId, $"{r.JidLocal}@{domain}", r.DisplayName, r.Role, r.PhotoPath)));
+        return Results.Ok(rows.Select(r => new ContactDto(r.UserId, $"{r.JidLocal}@{domain}", r.DisplayName, RoleName(r.Role), r.PhotoPath)));
     }
+
+    private static string? RoleName(string? role) =>
+        string.IsNullOrWhiteSpace(role) || int.TryParse(role, out _) ? null : role;
 
     private static async Task<IResult> RegisterAttachment(
         AttachmentRequest req, HttpContext http, CallerResolver caller, ChatDbContext db, CancellationToken ct)

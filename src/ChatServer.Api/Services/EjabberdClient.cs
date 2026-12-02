@@ -7,6 +7,8 @@ namespace ChatServer.Api.Services;
 
 public sealed class EjabberdException(string message) : Exception(message);
 
+public sealed record RosterItem(string Jid, string Nick, string Subscription);
+
 public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
 {
     private sealed record Reply(HttpStatusCode Status, string Body)
@@ -80,6 +82,20 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
 
     public Task DestroyRoomAsync(string room, string mucService, CancellationToken ct = default) =>
         RescodeAsync("destroy_room", new { name = room, service = mucService }, ct);
+
+    public async Task<List<RosterItem>> GetRosterAsync(string user, string host, CancellationToken ct = default)
+    {
+        var r = await PostAsync("get_roster", new { user, host }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"get_roster failed: {(int)r.Status} {r.Body}");
+        return JsonSerializer.Deserialize<List<RosterItem>>(r.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+    }
+
+    public Task AddRosterItemAsync(string localUser, string user, string host, string nick, string subs, CancellationToken ct = default) =>
+        RescodeAsync("add_rosteritem", new { localuser = localUser, localhost = host, user, host, nick, groups = Array.Empty<string>(), subs }, ct);
+
+    public Task DeleteRosterItemAsync(string localUser, string user, string host, CancellationToken ct = default) =>
+        RescodeAsync("delete_rosteritem", new { localuser = localUser, localhost = host, user, host }, ct);
 
     private async Task RescodeAsync(string command, object body, CancellationToken ct)
     {

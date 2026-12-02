@@ -173,6 +173,12 @@ try {
   const devs = await call("GET", "/chat/devices", { tok: tok(2) });
   check("LastPushAt guncellendi", devs.json?.[0]?.lastPushAt != null);
 
+  const beforeReceipt = fcm.sends.length;
+  for (const mark of [xml("received", { xmlns: "urn:xmpp:receipts", id: "x1" }), xml("displayed", { xmlns: "urn:xmpp:chat-markers:0", id: "x1" })])
+    await u1.send(xml("message", { type: "chat", to: "t7u2@localhost", id: crypto.randomUUID() }, mark, xml("store", { xmlns: "urn:xmpp:hints" })));
+  await sleep(3000);
+  check("Teslim/okundu bildirimi cevrimdisi aliciya push URETMEZ", fcm.sends.length === beforeReceipt, `${fcm.sends.length - beforeReceipt} ek gonderim`);
+
   const regB = await call("POST", "/chat/devices", { tok: tok(3), body: { platform: "ios", fcmToken: "BAD-TOKEN" } });
   const u3 = await xmppOnline(3);
   await enablePush(u3, regB.json);

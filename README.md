@@ -129,6 +129,7 @@ ardından `docker compose up -d`. Windows güvenlik duvarında 5290 (API), 5222 
 | `push-test.mjs` | Push (sahte FCM; API'yi geçici olarak yeniden başlatır) |
 | `limits.mjs`, `cap-test.mjs` | Mesaj boyutu, oda kapasitesi |
 | `directory-test.mjs` | Repzone rehber senkronu (sahte Repzone API gerekir) |
+| `presence-test.mjs` | Roster/presence, teslim ve okundu bilgisi (sahte Repzone API gerekir) |
 | `prod-smoke.mjs` | Üretim yığını uçtan uca (bkz. `deploy/`) |
 | `mucsub-probe.mjs`, `mucsub-send-probe.mjs` | MUC/Sub teslim davranışı (katılmadan gönderme, ölü katılımcı) |
 

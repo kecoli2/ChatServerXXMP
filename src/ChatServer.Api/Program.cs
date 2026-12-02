@@ -39,6 +39,7 @@ builder.Services.Configure<RepzoneApiOptions>(builder.Configuration.GetSection("
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<RepzoneDirectoryClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddScoped<DirectorySyncService>();
+builder.Services.AddScoped<RosterSyncService>();
 
 builder.Services.AddDbContext<ChatDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("ChatApi"),

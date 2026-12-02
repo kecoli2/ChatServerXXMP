@@ -51,7 +51,7 @@ check("Gercek giris akisi: 5 kullanici token aldi", Object.values(tok).every(Boo
 check("Yanlis parola reddedilir", (await call("POST", "/dev/repzone/login", { body: { email: "sup1@demo.test", password: "yanlis" } })).status === 401);
 
 const sess = await call("POST", "/chat/session", { tok: tok.sup1 });
-check("Session: otomatik hazirlanan kullanici, JID ve XMPP adresi", sess.status === 200 && sess.json.jid === "t7u101@localhost" && sess.json.xmppHost === "localhost" && sess.json.xmppPort === 5222, JSON.stringify({ jid: sess.json?.jid, h: sess.json?.xmppHost, p: sess.json?.xmppPort }));
+check("Session: otomatik hazirlanan kullanici, JID ve XMPP adresi", sess.status === 200 && sess.json.jid === "t7u101@localhost" && sess.json.xmppHost === (env.CHAT_PUBLIC_HOST || "localhost") && sess.json.xmppPort === 5222, JSON.stringify({ jid: sess.json?.jid, h: sess.json?.xmppHost, p: sess.json?.xmppPort }));
 
 let c1 = await contacts(tok.sup1);
 check("Amir kisileri = ekibi (Repzone Team ucundan)", eq(names(c1), ["Mehmet Temsilci", "Zeynep Temsilci"]), names(c1).join(", "));

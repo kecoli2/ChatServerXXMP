@@ -136,6 +136,33 @@ Karşı kişiyle son 50 mesaj:
 
 Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/><message .../></forwarded></result></message>` olarak gelir, ardından IQ sonucu. Daha eskiler için `<before>İLK-SONUÇ-ID</before>`.
 
+`with` alanı verilmezse sonuç tüm yazışmalardır; kişi listesinde "son yazışmalar" sıralaması bununla kurulabilir.
+
+### Teslim ve okundu bilgisi (XEP-0184 / XEP-0333, yalnız 1:1)
+
+- **Giden mesaja** ekleyin: `<request xmlns="urn:xmpp:receipts"/>` ve `<markable xmlns="urn:xmpp:chat-markers:0"/>`.
+- **Teslim** (mesaj cihaza ulaşınca, `request` varsa):
+
+  ```xml
+  <message type="chat" to="t7u101@localhost" id="<yeni-uuid>">
+    <received xmlns="urn:xmpp:receipts" id="MESAJ-ID"/>
+    <store xmlns="urn:xmpp:hints"/>
+  </message>
+  ```
+
+- **Okundu** (kullanıcı sohbeti görünce, `markable` varsa): aynı biçimde `<displayed xmlns="urn:xmpp:chat-markers:0" id="MESAJ-ID"/>`. O mesaja kadarki tüm giden mesajlar okunmuş sayılır; en sonuncusu için bir tane yeter.
+- Bu bildirimler **arşive yazılır**: geçmiş yüklerken durumu onlardan yeniden kurun. Kendi gönderdiğiniz `displayed` de arşivdedir; aynısını tekrar göndermeyin. Gövdesizdirler, mesaj balonu üretmeyin.
+- Bildirimler MAM sayfasında yer tutar (50 sonucun bir kısmı mesaj olmayabilir); sayfalamayı buna göre yapın.
+- Çevrimdışı alıcıya giden bildirimler **push üretmez** (`mod_push` `notify_on: messages`).
+
+### Durum (presence)
+
+- Chat API, kişi kurallarından XMPP roster'ını kendisi kurar (`POST /chat/session` ve `GET /chat/contacts` sırasında). İstemcinin roster eklemesi veya abonelik istemesi gerekmez. İki yönlü kural `both`, tek yönlü kural `to`/`from` olur.
+- Bağlanınca `<presence/>` gönderin; başka durum için `<presence><show>away|dnd</show><status>metin</status></presence>`.
+- Dinleyin: `from` = `bare/resource`. Aynı kişinin birden fazla cihazı olabilir, resource başına tutup birleştirin. `type="unavailable"` o resource'u kaldırır.
+- Kişi listesindeki birinden `type="subscribe"` gelirse `subscribed` dönün (normalde gelmez).
+- Bağlantı habersiz koparsa akış yönetimi oturumu bir süre (varsayılan 300 sn) canlı tutar; bu sürede kişi çevrimiçi görünebilir. Uygulamadan çıkarken `<presence type="unavailable"/>` gönderip akışı düzgün kapatın.
+
 ## 5. Grup sohbeti: odaya KATILMAYIN
 
 **Kural: istemci MUC odasına hiç katılmaz (presence göndermez).** Üyelikte API sizin yerinize aboneliği yönetir. Nedeni ölçüldü: odaya katılan bir istemcinin bağlantısı sert kopunca (uygulama öldürülürse, ağ düşerse) oda onu yaklaşık 300 saniye "katılımcı" sayar ve aynı kullanıcının yeni oturumuna oda mesajı vermez. Katılmadan hem alma hem gönderme çalışır.

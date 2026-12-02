@@ -153,9 +153,10 @@ public static class AdminEndpoints
     }
 
     private static async Task<IResult> ReplaceContacts(
-        int tenantId, int userId, ContactsReplace req, ChatDbContext db, CancellationToken ct)
+        int tenantId, int userId, ContactsReplace req, ChatDbContext db, RosterSyncService roster, CancellationToken ct)
     {
-        if (!await db.Users.AnyAsync(u => u.TenantId == tenantId && u.UserId == userId, ct))
+        var user = await db.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId, ct);
+        if (user is null)
             return Results.NotFound(new { error = "user_not_found" });
 
         var wanted = (req.ContactUserIds ?? []).Where(i => i != userId).Distinct().ToList();
@@ -180,6 +181,7 @@ public static class AdminEndpoints
         }
 
         await db.SaveChangesAsync(ct);
+        await roster.SyncAsync(user, force: true, ct);
         return Results.Ok(new { count = wanted.Count });
     }
 
