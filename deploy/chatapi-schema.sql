@@ -254,3 +254,52 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202145137_ContactRuleSource'
+)
+BEGIN
+    ALTER TABLE [chat].[ContactRules] ADD [Source] nvarchar(16) NOT NULL DEFAULT N'admin';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202145137_ContactRuleSource'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202145137_ContactRuleSource', N'10.0.15');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202145447_ContactRuleSourceLength'
+)
+BEGIN
+    DECLARE @var nvarchar(max);
+    SELECT @var = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[chat].[ContactRules]') AND [c].[name] = N'Source');
+    IF @var IS NOT NULL EXEC(N'ALTER TABLE [chat].[ContactRules] DROP CONSTRAINT ' + @var + ';');
+    ALTER TABLE [chat].[ContactRules] ALTER COLUMN [Source] nvarchar(32) NOT NULL;
+    ALTER TABLE [chat].[ContactRules] ADD DEFAULT N'admin' FOR [Source];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202145447_ContactRuleSourceLength'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202145447_ContactRuleSourceLength', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

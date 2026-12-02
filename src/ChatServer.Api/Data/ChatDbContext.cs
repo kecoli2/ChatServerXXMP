@@ -42,6 +42,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
         {
             e.ToTable("ContactRules");
             e.HasKey(x => new { x.TenantId, x.UserId, x.ContactUserId });
+            e.Property(x => x.Source).HasMaxLength(32).HasDefaultValue("admin");
             e.HasOne<ChatUser>().WithMany().HasForeignKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.NoAction);
             e.HasOne<ChatUser>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContactUserId }).OnDelete(DeleteBehavior.NoAction);
         });

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat Test Konsolu</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="accounts">
+      <h1>Chat Test Konsolu</h1>
+      <div id="serverInfo" class="muted"></div>
+      <div id="accountList"></div>
+      <form id="loginForm" autocomplete="off">
+        <h2>Hesap ekle</h2>
+        <input id="loginEmail" type="text" placeholder="E-posta" required>
+        <input id="loginPassword" type="password" placeholder="Parola" required>
+        <button type="submit">Giriş yap</button>
+      </form>
+      <details>
+        <summary>Token yapıştır</summary>
+        <textarea id="tokenInput" rows="3" placeholder="Repzone JWT"></textarea>
+        <button id="tokenAdd" type="button">Ekle</button>
+      </details>
+    </aside>
+    <main id="main">
+      <div id="empty" class="empty">Soldan bir hesap ekleyin veya seçin.</div>
+      <div id="workspace" hidden>
+        <header id="workspaceHeader"></header>
+        <nav id="tabs">
+          <button data-tab="chat" class="active">Sohbet</button>
+          <button data-tab="groups">Gruplar</button>
+          <button data-tab="log">Günlük</button>
+        </nav>
+        <section id="tab-chat" class="tab"></section>
+        <section id="tab-groups" class="tab" hidden></section>
+        <section id="tab-log" class="tab" hidden></section>
+      </div>
+    </main>
+  </div>
+  <div id="toast" hidden></div>
+  <script src="vendor/xmpp.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+# Mobil entegrasyon sözleşmesi
+
+Bu belge RepzoneAir (KMP: Android + iOS) uygulamasının Chat sunucusuna nasıl bağlanacağını anlatır. Sunucu tarafı bu depoda hazırdır ve test edilmiştir; mobil tarafta yazılacak her şey burada tanımlıdır.
+
+## 1. Genel bakış
+
+- Mobil **iki sunucuyla** konuşur: mevcut Repzone API'si (değişmez) ve Chat API'si (yeni). İkisi de **aynı Bearer JWT**'yi kullanır: Repzone girişinden gelen token Chat API'ye aynen gönderilir.
+- Mesajlaşma XMPP ile yapılır. Android'de **Smack**, iOS'ta **XMPPFramework** (TCP, port 5222). Web konsolu WebSocket kullanır, mobil kullanmaz.
+- Chat API adresi uygulamada **elle girilebilen bir ayardır** (geliştirmede `http://<PC-IP>:5290`). XMPP adresi ve portu ayrıca girilmez, oturum yanıtından gelir.
+- Mevcut `HttpClientFactory` PascalCase JSON kullanır, Chat API **camelCase** konuşur. Chat için ayrı bir `HttpClient` gerekir (kendi `baseUrl`, aynı `ITokenProvider`, camelCase).
+
+```
+Repzone giriş ─► token ─► POST /chat/session ─► {jid, token, xmppHost, xmppPort, ...}
+                             │
+                             └─► XMPP bağlan (SASL PLAIN: kullanıcı = JID yerel kısmı, parola = session.token)
+```
+
+## 2. REST (Chat API)
+
+Başlık: `Authorization: Bearer <Repzone token>`. Hata gövdesi: `{ "error": "<kod>" }`.
+
+### Oturum
+
+`POST /chat/session` (gövde yok)
+
+```json
+{
+  "jid": "t7u101@localhost",
+  "token": "<xmpp-jwt>",
+  "expiresAt": "2026-12-02T15:00:00Z",
+  "webSocketUrl": "ws://192.168.1.20:5280/ws",
+  "domain": "localhost",
+  "mucDomain": "conference.localhost",
+  "xmppHost": "192.168.1.20",
+  "xmppPort": 5222
+}
+```
+
+`token` 60 dakika geçerlidir. Her yeniden bağlanmadan önce (veya `expiresAt` yaklaşırken) yeni `POST /chat/session` alın.
+
+### Kişiler
+
+`GET /chat/contacts` (isteğe bağlı `?refresh=true`: Repzone'dan zorla yenile)
+
+```json
+[{ "userId": 201, "jid": "t7u201@localhost", "displayName": "Mehmet Temsilci", "role": "Representative", "photoPath": null }]
+```
+
+Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şey yapmaz.
+
+### Gruplar
+
+| İstek | Anlamı |
+|---|---|
+| `GET /chat/groups` | `[{ id, name, roomJid, ownerUserId, isOwner, memberCount }]` |
+| `POST /chat/groups` `{ name, memberUserIds }` | Grup oluşturur (201). Üyeler yalnızca kişi listesinden seçilebilir |
+| `GET /chat/groups/{id}` | `{ id, name, roomJid, ownerUserId, isOwner, members: [{ userId, jid, displayName, isOwner }] }` |
+| `POST /chat/groups/{id}/members` `{ userIds }` | Üye ekler (yalnızca sahip) |
+| `DELETE /chat/groups/{id}/members/{userId}` | Üyeyi çıkarır (sahip) veya kendini çıkarır (`userId` = kendi kimliği). Sahip ayrılamaz (409) |
+| `DELETE /chat/groups/{id}` | Grubu siler (yalnızca sahip) |
+
+### Ekler
+
+Görsel mesajı için dosya mevcut CDN'e yüklenir, mesajda yalnızca yol taşınır. Yol Chat API'ye kaydedilir (tenant retention süresi dolunca silinebilmesi için):
+
+`POST /chat/attachments` `{ "path": "/cdn/...", "conversationType": "direct" | "group", "conversationId": "<karşı userId | grup id>", "sizeBytes": 12345 }` → 201 `{ "id": "..." }`
+
+Önerilen mesaj biçimi: normal `body` metni ve XEP-0066 `<x xmlns="jabber:x:oob"><url>cdn-yolu</url></x>` (mesaj başına en fazla 2 görsel).
+
+### Cihaz (push)
+
+| İstek | Anlamı |
+|---|---|
+| `POST /chat/devices` `{ platform: "android" \| "ios", fcmToken }` | 201 veya 200: `{ id, pushJid, node, secret }` |
+| `GET /chat/devices` | Kullanıcının cihazları |
+| `DELETE /chat/devices/{id}` | Cihaz kaydını siler (çıkışta çağırın) |
+
+### Hata kodları
+
+| HTTP | `error` | Anlamı |
+|---|---|---|
+| 401 | (yok) | Repzone token geçersiz veya süresi dolmuş: Repzone oturumunu yenileyin |
+| 403 | `chat_not_enabled` | Kullanıcı veya tenant sohbete kapalı |
+| 403 | `member_not_allowed`, `owner_only`, `not_a_member`, `contact_not_allowed` | Yetki |
+| 400 | `invalid_name`, `no_members`, `too_many_members`, `invalid_platform`, `invalid_token`, `too_many_devices`, `invalid_path` … | Doğrulama |
+| 409 | `owner_cannot_leave` | Sahip gruptan ayrılamaz |
+| 429 | (yok) | Hız sınırı: biraz bekleyip tekrar deneyin |
+| 502 | `chat_server_unavailable` | XMPP sunucusuna ulaşılamıyor |
+
+### Sınırlar
+
+Mesaj en fazla **2000 karakter** (mobil ve sunucu tarafında sınırlayın), mesaj başına en fazla **2 görsel**, grup adı 100 karakter, grup üye sınırı `Chat:MaxGroupMembers` (varsayılan 50), kullanıcı başına 10 cihaz.
+
+## 3. XMPP bağlantısı
+
+1. `POST /chat/session` alın.
+2. Bağlanın: **host** = `xmppHost` (boşsa Chat API'nin adresi), **port** = `xmppPort`, **XMPP alan adı** = `domain`. SASL **PLAIN**: kullanıcı adı = `jid`'in `@` öncesi kısmı (`t7u101`), parola = `session.token`.
+3. Geliştirmede TLS yoktur: Smack'te `SecurityMode.disabled`. **Üretimde STARTTLS zorunludur** ve sertifika doğrulanmalıdır.
+4. Stream Management'ı (resumption) açın ve `<presence/>` gönderin.
+5. Bağlantı kurulduktan sonra **yaklaşık 1 saniye bekleyip** diğer IQ'ları (örn. push `enable`) gönderin. Stream Management açılırken aynı anda giden IQ'ların yanıtı kaybolabilir (ölçüldü).
+6. Bağlantı koparsa üstel beklemeyle yeniden bağlanın ve her seferinde **yeni** `POST /chat/session` alın.
+
+Smack örnek iskelet:
+
+```kotlin
+val config = XMPPTCPConnectionConfiguration.builder()
+    .setHost(session.xmppHost ?: chatApiHost)
+    .setPort(session.xmppPort)
+    .setXmppDomain(session.domain)
+    .setUsernameAndPassword(session.jid.substringBefore('@'), session.token)
+    .setSecurityMode(ConnectionConfiguration.SecurityMode.disabled) // yalnızca geliştirme
+    .build()
+```
+
+## 4. 1:1 sohbet
+
+- Gönder: `<message type="chat" to="t7u201@localhost" id="<uuid>"><body>metin</body></message>`.
+- Al: `type="chat"` mesajı. Yinelenenleri `id` (ve varsa `urn:xmpp:sid:0` `stanza-id`) ile ayıklayın.
+- Yerel yankı gösterirseniz mesajın `id`'sini saklayın: geçmiş sorgusunda aynı `id` ile gelir.
+
+### Geçmiş (MAM, XEP-0313)
+
+Karşı kişiyle son 50 mesaj:
+
+```xml
+<iq type="set" id="q1">
+  <query xmlns="urn:xmpp:mam:2" queryid="q1">
+    <x xmlns="jabber:x:data" type="submit">
+      <field var="FORM_TYPE" type="hidden"><value>urn:xmpp:mam:2</value></field>
+      <field var="with"><value>t7u201@localhost</value></field>
+    </x>
+    <set xmlns="http://jabber.org/protocol/rsm"><max>50</max><before/></set>
+  </query>
+</iq>
+```
+
+Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/><message .../></forwarded></result></message>` olarak gelir, ardından IQ sonucu. Daha eskiler için `<before>İLK-SONUÇ-ID</before>`.
+
+## 5. Grup sohbeti: odaya KATILMAYIN
+
+**Kural: istemci MUC odasına hiç katılmaz (presence göndermez).** Üyelikte API sizin yerinize aboneliği yönetir. Nedeni ölçüldü: odaya katılan bir istemcinin bağlantısı sert kopunca (uygulama öldürülürse, ağ düşerse) oda onu yaklaşık 300 saniye "katılımcı" sayar ve aynı kullanıcının yeni oturumuna oda mesajı vermez. Katılmadan hem alma hem gönderme çalışır.
+
+- **Al:** mesaj kullanıcının bare JID'ine bir `pubsub#event` zarfıyla gelir:
+
+  ```xml
+  <message to="t7u201@localhost" from="g…@conference.localhost">
+    <stanza-id by="t7u201@localhost" id="…" xmlns="urn:xmpp:sid:0"/>
+    <event xmlns="http://jabber.org/protocol/pubsub#event">
+      <items node="urn:xmpp:mucsub:nodes:messages">
+        <item id="…"><message from="g…@conference.localhost/t7u101" type="groupchat" id="…"><body>metin</body></message></item>
+      </items>
+    </event>
+  </message>
+  ```
+
+  İç `message` açılır. `from`'un kaynak kısmı (`t7u101`) göndericinin JID yerel kısmıdır, görünen adı `GET /chat/groups/{id}` üye listesinden çözün.
+- **Gönder:** `<message type="groupchat" to="g…@conference.localhost" id="<uuid>"><body>…</body></message>`. Gönderen kendi mesajını da zarfla geri alır; `id` ile yinelenenleri ayıklayın.
+- **Geçmiş:** MAM sorgusu `to="g…@conference.localhost"` ile, `with` alanı olmadan.
+- Zarflı mesajlar kullanıcının kendi arşivine de yazılır, ama grup geçmişi için **oda arşivi** esastır.
+
+## 6. Push bildirimi (FCM)
+
+1. Mevcut `RepzoneFirebaseMessagingService.onNewToken` zaten FCM token'ını alıyor. Aynı token'ı `POST /chat/devices` ile kaydedin → `{ id, pushJid, node, secret }`.
+2. Her XMPP bağlantısında (bağlandıktan ~1 sn sonra) XEP-0357 `enable` gönderin:
+
+   ```xml
+   <iq type="set" id="p1">
+     <enable xmlns="urn:xmpp:push:0" jid="PUSHJID" node="NODE">
+       <x xmlns="jabber:x:data" type="submit">
+         <field var="FORM_TYPE"><value>http://jabber.org/protocol/pubsub#publish-options</value></field>
+         <field var="secret"><value>SECRET</value></field>
+       </x>
+     </enable>
+   </iq>
+   ```
+
+   Smack: `PushNotificationsManager.enable(pushJid, node, mapOf("secret" to secret))`.
+3. Çıkışta `DELETE /chat/devices/{id}` ve XEP-0357 `disable`.
+4. Bildirim yalnızca kullanıcı **çevrimdışı veya pasifken** gelir. İçeriği: FCM `notification` (başlık = gönderen adı veya grup adı, gövde = "Yeni mesaj") ve `data`:
+
+   | `data` alanı | Değer |
+   |---|---|
+   | `type` | `chat` veya `groupchat` |
+   | `sender` | Gönderen JID (grupta oda JID'i, gönderen adı yok) |
+   | `count` | Mesaj sayısı |
+   | `groupId` | Yalnızca grupta |
+
+5. `RepzoneFirebaseMessagingService.onMessageReceived` → `NotificationMessageHandler`: `data.type` `chat` veya `groupchat` ise sohbet ekranına yönlendirin. Uygulama arka plandayken FCM `notification` bloğunu sistem tepsisinde kendisi gösterir, dokununca `data` ile açın.
+6. Mesaj metni push yükünde **yoktur** (gizlilik); açılınca XMPP'den alınır.
+
+## 7. Uygulama yaşam döngüsü
+
+- Ön planda bağlantıyı açık tutun. Arka planda bağlantıyı bırakmak serbesttir: push devreye girer. Android'de ön plan servisi kullanılırsa pil etkisini düşünün.
+- Repzone token'ı yenilendiğinde ve XMPP yeniden bağlanırken yeni `POST /chat/session` alın.
+- `401` → Repzone oturumunu yenileyin. `403 chat_not_enabled` → sohbet kapalı, kullanıcıya bildirin.
+- Çıkış (logout): cihaz kaydını silin, XMPP bağlantısını kapatın, yerel sohbet önbelleğini temizleyin.
+
+## 8. Yerel test
+
+- Tablet ve PC aynı ağda. `.env`: `CHAT_API_BIND=0.0.0.0`, `CHAT_PUBLIC_HOST=<PC IP>`. Windows güvenlik duvarında 5290 ve 5222 açık. Uygulama ayarına `http://<PC IP>:5290` girin.
+- Android debug sürümünde HTTP için `android:usesCleartextTraffic="true"` (veya ağ güvenlik yapılandırması) gerekir.
+- Test konsolu (`http://localhost:5290/console/`) ile PC'den başka kullanıcı olarak yazışıp tablette görebilirsiniz.
+- Gerçek Repzone API'siyle: `.env` içine o API'nin adresi (`REPZONE_API_BASE_URL`, konteynerden erişilebilir), imza anahtarı (`DEV_REPZONE_SIGNING_KEY` = o ortamın `JWTSecret`'i) ve issuer/audience değerleri yazılır.
+
+## 9. Açık konular
+
+- **Temsilci → amir kişisi:** kişi kaynağı Repzone `Auth/Info/Team` ucudur. Temsilciler için bu uç boş dönerse, temsilci amirini ancak amir sohbete en az bir kez girdiğinde görür. Gerekirse ek bir kaynak (örn. token'daki `OwnerUserId`) eklenebilir.
+- **İptal edilmiş token'lar:** Repzone şifre değişiminde eski token'ları düşürür, Chat API yalnızca imza ve süreye bakar. Token süresi dolana kadar (30 gün) geçerli kalır. Üretimde Repzone'a geçerlilik sorusu eklenebilir.
+- **Gönderen adı (grup push):** ejabberd bildirimde yalnızca oda JID'ini iletir, başlıkta grup adı vardır.
+- **Görsel mesaj biçimi:** XEP-0066 önerilir, henüz sunucuda zorlanmıyor.

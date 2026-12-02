@@ -60,11 +60,17 @@ services:
       Ejabberd__ApiBaseUrl: "http://ejabberd:5281/api"
       Ejabberd__JwtSecret: ${JWT_HS256_SECRET}
       RepzoneAuth__SigningKey: ${DEV_REPZONE_SIGNING_KEY}
+      RepzoneAuth__Issuer: ${REPZONE_ISSUER:-http://localhost:5001}
+      RepzoneAuth__Audience: ${REPZONE_AUDIENCE:-http://localhost:5001}
+      RepzoneApi__BaseUrl: ${REPZONE_API_BASE_URL:-}
+      RepzoneApi__AutoProvision: ${REPZONE_API_AUTOPROVISION:-false}
+      Chat__XmppHost: ${CHAT_PUBLIC_HOST:-localhost}
+      Chat__WebSocketUrl: ws://${CHAT_PUBLIC_HOST:-localhost}:5280/ws
       Admin__ApiKey: ${DEV_ADMIN_KEY}
       Push__Component__Host: ejabberd
       Push__Component__Secret: ${PUSH_COMPONENT_SECRET}
     ports:
-      - "127.0.0.1:5290:8080"
+      - "${CHAT_API_BIND:-127.0.0.1}:5290:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

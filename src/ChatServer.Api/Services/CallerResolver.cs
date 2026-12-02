@@ -7,21 +7,110 @@ namespace ChatServer.Api.Services;
 
 public readonly record struct CallerResult(ChatUser? User, IResult? Error);
 
-public sealed class CallerResolver(ChatDbContext db, IOptions<RepzoneAuthOptions> auth)
+public sealed class CallerResolver(
+    ChatDbContext db, IOptions<RepzoneAuthOptions> auth, IOptions<RepzoneApiOptions> api,
+    IOptions<ChatOptions> chat, DirectorySyncService directory)
 {
-    public async Task<CallerResult> ResolveAsync(ClaimsPrincipal principal, CancellationToken ct)
+    private static readonly CallerResult NotEnabled = new(null,
+        Results.Json(new { error = "chat_not_enabled" }, statusCode: StatusCodes.Status403Forbidden));
+
+    public async Task<CallerResult> ResolveAsync(HttpContext http, CancellationToken ct, bool refreshContacts = false)
     {
         var o = auth.Value;
+        var principal = http.User;
         if (!int.TryParse(principal.FindFirstValue(o.UserIdClaim), out var userId) ||
             !int.TryParse(principal.FindFirstValue(o.TenantIdClaim), out var tenantId))
             return new CallerResult(null, Results.Unauthorized());
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId, ct);
-        var tenantActive = await db.Tenants.AsNoTracking().AnyAsync(t => t.Id == tenantId && t.IsActive, ct);
-        if (user is null || !user.IsActive || !tenantActive)
-            return new CallerResult(null, Results.Json(new { error = "chat_not_enabled" }, statusCode: StatusCodes.Status403Forbidden));
+        ChatUser? user = null;
+        Tenant? tenant = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                (tenant, user) = await LoadOrProvisionAsync(principal, tenantId, userId, ct);
+                break;
+            }
+            catch (DbUpdateException) when (attempt == 0)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
 
+        if (user is null || tenant is null || !user.IsActive || !tenant.IsActive) return NotEnabled;
+
+        var bearer = http.Request.Headers.Authorization.ToString();
+        bearer = bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? bearer[7..].Trim() : null!;
+        await directory.SyncAsync(user, bearer, refreshContacts, ct);
         return new CallerResult(user, null);
+    }
+
+    private async Task<(Tenant? Tenant, ChatUser? User)> LoadOrProvisionAsync(
+        ClaimsPrincipal principal, int tenantId, int userId, CancellationToken ct)
+    {
+        var o = auth.Value;
+        var provision = api.Value.AutoProvision;
+        var now = DateTime.UtcNow;
+
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
+        if (tenant is null)
+        {
+            if (!provision) return (null, null);
+            tenant = new Tenant
+            {
+                Id = tenantId,
+                Name = $"Tenant {tenantId}",
+                RetentionDays = chat.Value.DefaultRetentionDays,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.Tenants.Add(tenant);
+        }
+
+        var fullName = principal.FindFirstValue(o.FullNameClaim)?.Trim();
+        var role = principal.FindFirstValue(o.RoleClaim);
+        var photo = principal.FindFirstValue(o.PhotoPathClaim);
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId, ct);
+        if (user is null)
+        {
+            if (!provision) return (tenant, null);
+            user = new ChatUser
+            {
+                TenantId = tenantId,
+                UserId = userId,
+                JidLocal = Jid.Local(tenantId, userId),
+                DisplayName = string.IsNullOrWhiteSpace(fullName) ? $"User {userId}" : fullName,
+                Role = role,
+                PhotoPath = string.IsNullOrWhiteSpace(photo) ? null : photo,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.Users.Add(user);
+        }
+        else if (provision)
+        {
+            if (!string.IsNullOrWhiteSpace(fullName) && user.DisplayName != fullName)
+            {
+                user.DisplayName = fullName;
+                user.UpdatedAt = now;
+            }
+            if (!string.IsNullOrWhiteSpace(role) && user.Role != role)
+            {
+                user.Role = role;
+                user.UpdatedAt = now;
+            }
+            if (!string.IsNullOrWhiteSpace(photo) && user.PhotoPath != photo)
+            {
+                user.PhotoPath = photo;
+                user.UpdatedAt = now;
+            }
+        }
+
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
+        return (tenant, user);
     }
 }
 

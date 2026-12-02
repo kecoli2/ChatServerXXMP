@@ -55,6 +55,9 @@ services:
       RepzoneAuth__Issuer: ${REPZONE_ISSUER:-https://portal.repzone.com}
       RepzoneAuth__Audience: ${REPZONE_AUDIENCE:-https://portal.repzone.com}
       Admin__ApiKey: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+      RepzoneApi__BaseUrl: ${REPZONE_API_BASE_URL:?REPZONE_API_BASE_URL is required}
+      RepzoneApi__AutoProvision: ${REPZONE_API_AUTOPROVISION:-true}
+      Chat__XmppHost: ${XMPP_DOMAIN}
       Chat__XmppDomain: ${XMPP_DOMAIN}
       Chat__MucDomain: conference.${XMPP_DOMAIN}
       Chat__WebSocketUrl: wss://${XMPP_DOMAIN}/ws

@@ -28,6 +28,8 @@ public static class StartupValidation
         if (string.IsNullOrWhiteSpace(c["RepzoneAuth:Authority"])) Need("RepzoneAuth:SigningKey", 32);
         Need("RepzoneAuth:Issuer");
 
+        if (c.GetValue<bool>("RepzoneApi:AutoProvision")) Need("RepzoneApi:BaseUrl");
+
         var admin = c["Admin:ApiKey"];
         if (!string.IsNullOrEmpty(admin) && admin.Length < 24) errors.Add("Admin:ApiKey must be at least 24 characters");
 
@@ -45,6 +47,9 @@ public static class StartupValidation
 
         if (c.GetValue<bool>("Database:AutoMigrate"))
             errors.Add("Database:AutoMigrate must be false in Production");
+
+        if (c.GetValue<bool>("Dev:Enabled"))
+            errors.Add("Dev:Enabled must be false in Production");
 
         return errors;
     }

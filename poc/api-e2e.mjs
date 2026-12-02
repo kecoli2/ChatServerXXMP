@@ -67,7 +67,10 @@ const s2 = await call("POST", "/chat/session", { token: tok(T, 2) });
 const s3 = await call("POST", "/chat/session", { token: tok(T, 3) });
 const s9 = await call("POST", "/chat/session", { token: tok(T2, 9) });
 check("Tenant 8 kullanicisi session alir", s9.status === 200);
-check("Kayitsiz kullanici 403 chat_not_enabled", (await call("POST", "/chat/session", { token: tok(T, 55) })).json?.error === "chat_not_enabled");
+const devCfg = (await call("GET", "/dev/config")).json;
+const unknown = await call("POST", "/chat/session", { token: tok(T, 55) });
+check(devCfg?.autoProvision ? "Bilinmeyen kullanici otomatik hazirlanir (200)" : "Kayitsiz kullanici 403 chat_not_enabled",
+  devCfg?.autoProvision ? unknown.status === 200 : unknown.json?.error === "chat_not_enabled");
 
 const c1 = await call("GET", "/chat/contacts", { token: tok(T, 1) });
 check("u1 kisi listesi = u2,u3", c1.status === 200 && JSON.stringify(c1.json.map(x => x.userId).sort()) === "[2,3]");

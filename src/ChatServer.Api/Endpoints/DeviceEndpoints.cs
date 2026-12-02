@@ -21,7 +21,7 @@ public static class DeviceEndpoints
     private static async Task<IResult> List(
         HttpContext http, CallerResolver caller, ChatDbContext db, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 
@@ -37,7 +37,7 @@ public static class DeviceEndpoints
         DeviceRegisterRequest req, HttpContext http, CallerResolver caller, ChatDbContext db,
         IOptions<PushOptions> push, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
         var o = push.Value;
@@ -90,7 +90,7 @@ public static class DeviceEndpoints
     private static async Task<IResult> Delete(
         Guid id, HttpContext http, CallerResolver caller, ChatDbContext db, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 

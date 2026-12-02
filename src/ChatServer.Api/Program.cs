@@ -35,6 +35,10 @@ builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection("Chat")
 builder.Services.Configure<EjabberdOptions>(builder.Configuration.GetSection("Ejabberd"));
 builder.Services.Configure<RepzoneAuthOptions>(builder.Configuration.GetSection("RepzoneAuth"));
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection("Admin"));
+builder.Services.Configure<RepzoneApiOptions>(builder.Configuration.GetSection("RepzoneApi"));
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<RepzoneDirectoryClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddScoped<DirectorySyncService>();
 
 builder.Services.AddDbContext<ChatDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("ChatApi"),
@@ -147,6 +151,13 @@ app.Use(async (ctx, next) =>
     }
 });
 
+var devEnabled = builder.Configuration.GetValue<bool>("Dev:Enabled");
+if (devEnabled)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -188,5 +199,6 @@ ChatEndpoints.Map(app);
 GroupEndpoints.Map(app);
 DeviceEndpoints.Map(app);
 AdminEndpoints.Map(app);
+if (devEnabled) DevEndpoints.Map(app);
 
 app.Run();

@@ -165,7 +165,7 @@ public static class AdminEndpoints
         if (unknown.Count > 0) return Results.BadRequest(new { error = "unknown_users", userIds = unknown });
 
         var current = await db.ContactRules.Where(r => r.TenantId == tenantId && r.UserId == userId).ToListAsync(ct);
-        db.ContactRules.RemoveRange(current.Where(r => !wanted.Contains(r.ContactUserId)));
+        db.ContactRules.RemoveRange(current.Where(r => r.Source == "admin" && !wanted.Contains(r.ContactUserId)));
         var have = current.Select(r => r.ContactUserId).ToHashSet();
         foreach (var id in wanted.Where(i => !have.Contains(i)))
             db.ContactRules.Add(new ContactRule { TenantId = tenantId, UserId = userId, ContactUserId = id });

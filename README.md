@@ -67,12 +67,47 @@ Yapılandırmayı doğrulamak için `POST /admin/push/check` (`X-Admin-Key`): OA
 
 API, grup oluştururken ve üye eklerken her üyeyi odaya **abone** eder (`urn:xmpp:mucsub:nodes:messages`, takma ad = kullanıcının JID yerel kısmı); üye çıkarılınca aboneliği kaldırır. Mevcut gruplar için `POST /admin/groups/sync-subscriptions` (isteğe bağlı `tenantId`) abonelikleri ve `allow_subscription` seçeneğini tamamlar.
 
-İstemciyi ilgilendiren davranış:
+**İstemci odaya hiç katılmamalıdır (JOIN yok), sadece abonelik kullanılır.** Ölçüldü: katılan bir istemcinin bağlantısı sert kopunca (uygulama öldürülürse) oda onu 300 saniye "katılımcı" sayar ve aynı kullanıcının yeni oturumuna oda mesajı vermez. Katılmadan gönderme ve alma ise çalışır:
 
-- Kullanıcı odaya **katılmışsa** mesaj normal `groupchat` olarak **bir kez** gelir (çift teslim yok).
-- Katılmamışsa mesaj kullanıcının bare JID'ine `pubsub#event` zarfı içinde gelir; istemci iç mesajı açmalı ve `stanza-id` ile tekrarı ayıklamalı. Çevrimdışıysa aynı zarf offline kuyruğa düşer ve push tetiklenir.
-- Zarflı mesaj kullanıcının kendi MAM arşivine de yazılır; grup geçmişi için oda MAM'i sorgulanmalıdır.
+- Mesajlar kullanıcının bare JID'ine `pubsub#event` zarfı içinde gelir; istemci iç mesajı açar ve `id` / `stanza-id` ile tekrarı ayıklar. Çevrimdışıysa aynı zarf offline kuyruğa düşer ve push tetiklenir.
+- Gönderme: `type=groupchat` mesajı doğrudan oda JID'ine, katılmadan. Gönderen kendi mesajını da zarfla geri alır.
+- Grup geçmişi için oda MAM'i (`to=oda`) sorgulanır. Zarflı mesaj kullanıcının kendi MAM arşivine de yazılır.
 - Grup push'unda başlık grup adıdır, gövde sabittir. ejabberd bildirimde yalnızca oda JID'ini iletir, **gönderen adı gösterilemez**.
+
+Tüm istemci sözleşmesi: [docs/mobile-integration.md](docs/mobile-integration.md).
+
+## Kişiler ve kullanıcılar (Repzone API)
+
+Kimin kiminle yazabileceği Repzone API'sinden gelir. Chat API, istek sahibinin kendi token'ıyla `RepzoneApi:TeamPath` (varsayılan `/api/Auth/Info/Team`) ucunu çağırır, dönen ekip üyelerini kullanıcı olarak oluşturur ve karşılıklı kişi kuralları üretir (`RepzoneApi:CacheMinutes` kadar önbellek; `GET /chat/contacts?refresh=true` atlar). Kullanıcı ve tenant ilk istekte otomatik hazırlanır (`RepzoneApi:AutoProvision`), görünen ad, rol ve fotoğraf token claim'lerinden (`FullName`, `Role`, `PhotoPath`) güncellenir. Yönetici (`/admin`) kuralları ek olarak tanımlanabilir ve senkronla silinmez.
+
+| Ayar (compose ortam değişkeni) | Anlamı |
+|---|---|
+| `REPZONE_API_BASE_URL` | Repzone API adresi (konteynerden erişilebilir olmalı) |
+| `REPZONE_API_AUTOPROVISION` | `true`: kullanıcı ve tenant otomatik hazırlanır |
+| `DEV_REPZONE_SIGNING_KEY` | O API'nin `JWTSecret` değeri (kendin `.env`'e yaz) |
+| `REPZONE_ISSUER`, `REPZONE_AUDIENCE` | O ortamın JWT issuer/audience değerleri |
+
+## Test konsolu
+
+Geliştirmede (`Dev:Enabled`) API kendi içinden bir web test konsolu sunar: `http://localhost:5290/console/`. Üretimde kapalıdır (açıksa API başlamaz).
+
+- Birden fazla hesapla aynı anda giriş (e-posta + parola, Repzone girişi `/dev/repzone/login` üzerinden), her hesap kendi XMPP bağlantısıyla yanında durur.
+- Kişi listesi (Repzone'dan yenilenebilir), 1:1 sohbet ve geçmiş (MAM), grup oluşturma, üye ekleme/çıkarma, ayrılma, silme.
+- Ham XMPP ve API günlüğü.
+- Gerçek bir Repzone token'ı da yapıştırılabilir.
+
+Gerçek Repzone API'n hazır değilse `poc/fake-repzone-api.mjs` aynı uçları taklit eder (`node poc/fake-repzone-api.mjs`, `REPZONE_API_BASE_URL=http://host.docker.internal:18095`). Demo kullanıcıları: `sup1@demo.test`, `sup2@demo.test`, `rep1..3@demo.test`, parola `Test1234`.
+
+## Tablet veya telefonla yerel test
+
+Aynı yerel ağdaki bir cihazdan denemek için `.env` içinde:
+
+```
+CHAT_API_BIND=0.0.0.0
+CHAT_PUBLIC_HOST=<bilgisayarın yerel IP adresi>
+```
+
+ardından `docker compose up -d`. Windows güvenlik duvarında 5290 (API), 5222 (XMPP) ve istenirse 5280 (WebSocket) gelen bağlantılara izin verilmelidir. Mobil uygulama Chat API adresini (`http://<IP>:5290`) elle girer; XMPP adresi ve port `POST /chat/session` yanıtından gelir. Geliştirmede XMPP şifresizdir.
 
 ## Üretim
 
@@ -89,7 +124,11 @@ API, grup oluştururken ve üye eklerken her üyeyi odaya **abone** eder (`urn:x
 | `retention-test.mjs` | Retention (sentetik eski veri) |
 | `push-test.mjs` | Push (sahte FCM; API'yi geçici olarak yeniden başlatır) |
 | `limits.mjs`, `cap-test.mjs` | Mesaj boyutu, oda kapasitesi |
-| `mucsub-probe.mjs` | MUC/Sub teslim davranışı (katılmadan, çift teslim, offline) |
+| `directory-test.mjs` | Repzone rehber senkronu (sahte Repzone API gerekir) |
+| `prod-smoke.mjs` | Üretim yığını uçtan uca (bkz. `deploy/`) |
+| `mucsub-probe.mjs`, `mucsub-send-probe.mjs` | MUC/Sub teslim davranışı (katılmadan gönderme, ölü katılımcı) |
+
+`directory-test.mjs` ve konsol için sahte Repzone API çalışıyor olmalıdır: `node poc/fake-repzone-api.mjs`.
 
 ## Bilinen sınırlar ve notlar
 

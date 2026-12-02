@@ -9,6 +9,22 @@ public sealed class ChatOptions
     public int MaxGroupMembers { get; set; } = 30;
     public int MaxGroupNameLength { get; set; } = 100;
     public int DefaultRetentionDays { get; set; } = 30;
+    public string? XmppHost { get; set; }
+    public int XmppPort { get; set; } = 5222;
+}
+
+public sealed class RepzoneApiOptions
+{
+    public string? BaseUrl { get; set; }
+    public string LoginPath { get; set; } = "/api/Auth/Login";
+    public string TeamPath { get; set; } = "/api/Auth/Info/Team";
+    public int CacheMinutes { get; set; } = 5;
+    public bool AutoProvision { get; set; }
+}
+
+public sealed class DevOptions
+{
+    public bool Enabled { get; set; }
 }
 
 public sealed class EjabberdOptions
@@ -25,6 +41,9 @@ public sealed class RepzoneAuthOptions
     public string? SigningKey { get; set; }
     public string UserIdClaim { get; set; } = "UserId";
     public string TenantIdClaim { get; set; } = "TenantId";
+    public string FullNameClaim { get; set; } = "FullName";
+    public string RoleClaim { get; set; } = "Role";
+    public string PhotoPathClaim { get; set; } = "PhotoPath";
 }
 
 public sealed class RetentionOptions

@@ -24,7 +24,7 @@ public static class GroupEndpoints
     private static async Task<IResult> List(
         HttpContext http, CallerResolver caller, ChatDbContext db, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 
@@ -42,7 +42,7 @@ public static class GroupEndpoints
         CreateGroupRequest req, HttpContext http, CallerResolver caller, ChatDbContext db,
         EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
         var o = opt.Value;
@@ -99,7 +99,7 @@ public static class GroupEndpoints
     private static async Task<IResult> Detail(
         Guid id, HttpContext http, CallerResolver caller, ChatDbContext db, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 
@@ -126,7 +126,7 @@ public static class GroupEndpoints
         Guid id, AddMembersRequest req, HttpContext http, CallerResolver caller, ChatDbContext db,
         EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
         var o = opt.Value;
@@ -177,7 +177,7 @@ public static class GroupEndpoints
         Guid id, int userId, HttpContext http, CallerResolver caller, ChatDbContext db,
         EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
         var o = opt.Value;
@@ -204,7 +204,7 @@ public static class GroupEndpoints
         Guid id, HttpContext http, CallerResolver caller, ChatDbContext db,
         EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 

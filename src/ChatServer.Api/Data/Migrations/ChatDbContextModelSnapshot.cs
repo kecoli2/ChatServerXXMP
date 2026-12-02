@@ -173,6 +173,13 @@ namespace ChatServer.Api.Data.Migrations
                     b.Property<int>("ContactUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("admin");
+
                     b.HasKey("TenantId", "UserId", "ContactUserId");
 
                     b.HasIndex("TenantId", "ContactUserId");

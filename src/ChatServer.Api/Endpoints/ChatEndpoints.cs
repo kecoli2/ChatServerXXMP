@@ -19,7 +19,7 @@ public static class ChatEndpoints
         HttpContext http, CallerResolver caller, EjabberdClient ejabberd, XmppTokenService tokens,
         ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
         var o = chat.Value;
@@ -34,13 +34,14 @@ public static class ChatEndpoints
 
         var jid = $"{me.JidLocal}@{o.XmppDomain}";
         var (token, expiresAt) = tokens.Issue(jid);
-        return Results.Ok(new SessionResponse(jid, token, expiresAt, o.WebSocketUrl, o.XmppDomain, o.MucDomain));
+        return Results.Ok(new SessionResponse(jid, token, expiresAt, o.WebSocketUrl, o.XmppDomain, o.MucDomain, o.XmppHost, o.XmppPort));
     }
 
     private static async Task<IResult> Contacts(
-        HttpContext http, CallerResolver caller, ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct)
+        HttpContext http, CallerResolver caller, ChatDbContext db, IOptions<ChatOptions> chat, CancellationToken ct,
+        bool refresh = false)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct, refresh);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 
@@ -57,7 +58,7 @@ public static class ChatEndpoints
     private static async Task<IResult> RegisterAttachment(
         AttachmentRequest req, HttpContext http, CallerResolver caller, ChatDbContext db, CancellationToken ct)
     {
-        var c = await caller.ResolveAsync(http.User, ct);
+        var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 

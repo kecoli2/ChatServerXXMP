@@ -29,6 +29,7 @@ public class ContactRule
     public int TenantId { get; set; }
     public int UserId { get; set; }
     public int ContactUserId { get; set; }
+    public string Source { get; set; } = "admin";
 }
 
 public class ChatGroup
