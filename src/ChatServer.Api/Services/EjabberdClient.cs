@@ -49,8 +49,25 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
                 new { name = "public_list", value = "false" },
                 new { name = "anonymous", value = "false" },
                 new { name = "mam", value = "true" },
+                new { name = "allow_subscription", value = "true" },
             }
         }, ct);
+
+    public const string MessagesNode = "urn:xmpp:mucsub:nodes:messages";
+
+    public async Task SubscribeRoomAsync(string room, string mucService, string user, string host, string nick, CancellationToken ct = default)
+    {
+        var r = await PostAsync("subscribe_room",
+            new { user, host, nick, room, service = mucService, nodes = new[] { MessagesNode } }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"subscribe_room failed: {(int)r.Status} {r.Body}");
+    }
+
+    public Task UnsubscribeRoomAsync(string room, string mucService, string user, string host, CancellationToken ct = default) =>
+        RescodeAsync("unsubscribe_room", new { user, host, room, service = mucService }, ct);
+
+    public Task ChangeRoomOptionAsync(string room, string mucService, string option, string value, CancellationToken ct = default) =>
+        RescodeAsync("change_room_option", new { room, service = mucService, option, value }, ct);
 
     public Task SetAffiliationAsync(string room, string mucService, string user, string host, string affiliation, CancellationToken ct = default) =>
         RescodeAsync("set_room_affiliation", new { room, service = mucService, user, host, affiliation }, ct);

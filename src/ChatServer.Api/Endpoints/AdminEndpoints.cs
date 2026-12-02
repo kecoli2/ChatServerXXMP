@@ -19,10 +19,47 @@ public static class AdminEndpoints
         g.MapPut("/tenants/{tenantId:int}/users/{userId:int}/contacts", ReplaceContacts);
         g.MapGet("/tenants/{tenantId:int}/users/{userId:int}/contacts", GetContacts);
         g.MapPost("/retention/run", RunRetention);
+        g.MapPost("/groups/sync-subscriptions", SyncSubscriptions);
     }
 
     private static async Task<IResult> RunRetention(RetentionRunner runner, bool? dryRun, int? tenantId, CancellationToken ct) =>
         Results.Ok(await runner.RunAsync(dryRun ?? true, tenantId, ct));
+
+    private static async Task<IResult> SyncSubscriptions(
+        int? tenantId, ChatDbContext db, EjabberdClient ejabberd, IOptions<ChatOptions> chat, CancellationToken ct)
+    {
+        var o = chat.Value;
+        var groups = await db.Groups.AsNoTracking()
+            .Where(g => g.DeletedAt == null && (tenantId == null || g.TenantId == tenantId))
+            .Select(g => new { g.Id, g.RoomName })
+            .ToListAsync(ct);
+
+        int rooms = 0, subscribed = 0;
+        var failed = new List<string>();
+        foreach (var g in groups)
+        {
+            try
+            {
+                await ejabberd.ChangeRoomOptionAsync(g.RoomName, o.MucDomain, "allow_subscription", "true", ct);
+                var members = await (
+                    from m in db.GroupMembers.AsNoTracking()
+                    where m.GroupId == g.Id
+                    join u in db.Users on new { m.TenantId, m.UserId } equals new { u.TenantId, u.UserId }
+                    select u.JidLocal).ToListAsync(ct);
+                foreach (var local in members)
+                {
+                    await ejabberd.SubscribeRoomAsync(g.RoomName, o.MucDomain, local, o.XmppDomain, local, ct);
+                    subscribed++;
+                }
+                rooms++;
+            }
+            catch (EjabberdException ex)
+            {
+                failed.Add($"{g.Id}: {ex.Message}");
+            }
+        }
+        return Results.Ok(new { rooms, subscribed, failed });
+    }
 
     private static async ValueTask<object?> AdminKeyFilter(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {

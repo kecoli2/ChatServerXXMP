@@ -205,6 +205,56 @@ try {
   check("Baskasinin cihazi silinemez (404)", (await call("DELETE", `/chat/devices/${takeover.json.id}`, { tok: tok(2) })).status === 404);
   check("Kendi cihazini sil (204)", (await call("DELETE", `/chat/devices/${takeover.json.id}`, { tok: tok(1) })).status === 204);
 
+  const MUC = "conference.localhost";
+  const gcreate = await call("POST", "/chat/groups", { tok: tok(1), body: { name: "Saha Grubu", memberUserIds: [2, 3] } });
+  check("Grup olusturuldu (u1, u2, u3)", gcreate.status === 201, `${gcreate.status}`);
+  const roomJid = gcreate.json.roomJid, roomLocal = roomJid.split("@")[0], gid = gcreate.json.id;
+  const subscribers = async () => JSON.parse(await ej("get_subscribers", { room: roomLocal, service: MUC }));
+  const roomOpt = async (name) => JSON.parse(await ej("get_room_options", { room: roomLocal, service: MUC }))[name];
+
+  let subs = await subscribers();
+  check("Uc uye odaya otomatik abone edildi", subs.length === 3 && ["t7u1", "t7u2", "t7u3"].every(l => subs.includes(`${l}@localhost`)), JSON.stringify(subs));
+  check("Oda allow_subscription=true", (await roomOpt("allow_subscription")) === "true");
+
+  const regG = await call("POST", "/chat/devices", { tok: tok(2), body: { platform: "android", fcmToken: "TOKEN-U2-GROUP" } });
+  const u2g = await xmppOnline(2);
+  await enablePush(u2g, regG.json);
+  await u2g.stop().catch(() => {});
+  check("u2 cevrimdisi (grup push icin)", await waitOffline(2));
+
+  await u1.send(xml("presence", { to: `${roomJid}/t7u1` }, xml("x", { xmlns: "http://jabber.org/protocol/muc" })));
+  await sleep(1500);
+  const g0 = fcm.sends.length;
+  await u1.send(xml("message", { type: "groupchat", to: roomJid, id: crypto.randomUUID() }, xml("body", {}, "grup-gizli-mesaj")));
+  const gGot = await waitForSends(g0 + 1);
+  const gs = fcm.sends[g0]?.msg;
+  check("Cevrimdisi uyeye grup mesaji icin push gitti", gGot);
+  check("Grup push alicisi dogru token", gs?.token === "TOKEN-U2-GROUP", gs?.token);
+  check("Baslik grup adi", gs?.notification?.title === "Saha Grubu", gs?.notification?.title);
+  check("Govde sabit metin, mesaji sizdirmiyor (gonderen adi grup push'unda yok)", gs?.notification?.body?.includes("Yeni mesaj") && !JSON.stringify(gs).includes("grup-gizli-mesaj"), gs?.notification?.body);
+  check("Veri yuku: type=groupchat, groupId", gs?.data?.type === "groupchat" && gs?.data?.groupId === gid, JSON.stringify(gs?.data));
+
+  check("Uye cikarilir (204)", (await call("DELETE", `/chat/groups/${gid}/members/2`, { tok: tok(1) })).status === 204);
+  subs = await subscribers();
+  check("Cikarilan uyenin aboneligi kalkti", !subs.includes("t7u2@localhost") && subs.length === 2, JSON.stringify(subs));
+  const g1 = fcm.sends.length;
+  await u1.send(xml("message", { type: "groupchat", to: roomJid, id: crypto.randomUUID() }, xml("body", {}, "cikarildiktan-sonra")));
+  await sleep(3500);
+  check("Cikarilan uyeye push gitmedi", fcm.sends.length === g1);
+
+  const readd = await call("POST", `/chat/groups/${gid}/members`, { tok: tok(1), body: { userIds: [2] } });
+  subs = await subscribers();
+  check("Uye geri eklenince yeniden abone oldu", readd.status === 200 && subs.includes("t7u2@localhost"), JSON.stringify(subs));
+
+  await ej("unsubscribe_room", { user: "t7u3", host: "localhost", room: roomLocal, service: MUC });
+  await ej("change_room_option", { room: roomLocal, service: MUC, option: "allow_subscription", value: "false" });
+  check("Eski grup simulasyonu: abonelik yok, secenek kapali", !(await subscribers()).includes("t7u3@localhost") && (await roomOpt("allow_subscription")) === "false");
+  const sync = await call("POST", "/admin/groups/sync-subscriptions?tenantId=7", { admin: true });
+  subs = await subscribers();
+  check("Backfill: abonelikler ve secenek geri geldi", sync.status === 200 && sync.json?.failed?.length === 0 && subs.includes("t7u3@localhost") && (await roomOpt("allow_subscription")) === "true", JSON.stringify(sync.json));
+
+  check("Grup silindi (204)", (await call("DELETE", `/chat/groups/${gid}`, { tok: tok(1) })).status === 204);
+
   await Promise.all([u1].map(c => c.stop().catch(() => {})));
 } finally {
   const apiLogs = spawnSync("docker", ["logs", "chat-api"], { encoding: "utf8" });

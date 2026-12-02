@@ -16,7 +16,8 @@ public enum PublishOutcome
 public sealed record PushNotification(string Node, string? Secret, string? MessageCount, string? SenderJid);
 
 public sealed class PushDispatcher(
-    IServiceScopeFactory scopes, IPushSender sender, IOptions<PushOptions> options, ILogger<PushDispatcher> log)
+    IServiceScopeFactory scopes, IPushSender sender, IOptions<PushOptions> options,
+    IOptions<ChatOptions> chat, ILogger<PushDispatcher> log)
 {
     public async Task<PublishOutcome> HandleAsync(PushNotification n, CancellationToken ct)
     {
@@ -31,24 +32,9 @@ public sealed class PushDispatcher(
         if (provided.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(provided, expected))
             return PublishOutcome.Forbidden;
 
-        string? title = null;
-        var senderLocal = n.SenderJid?.Split('@')[0];
-        if (!string.IsNullOrEmpty(senderLocal))
-        {
-            title = await db.Users.AsNoTracking()
-                .Where(u => u.TenantId == device.TenantId && u.JidLocal == senderLocal)
-                .Select(u => u.DisplayName)
-                .FirstOrDefaultAsync(ct);
-        }
-
         var o = options.Value;
-        var data = new Dictionary<string, string>
-        {
-            ["type"] = "chat",
-            ["sender"] = n.SenderJid ?? "",
-            ["count"] = n.MessageCount ?? "1"
-        };
-        var message = new PushMessage(device.FcmToken, title ?? o.DefaultTitle, o.DefaultBody, data);
+        var message = await BuildMessageAsync(db, device, n, o, ct);
+        if (message is null) return PublishOutcome.Accepted;
 
         switch (await sender.SendAsync(message, ct))
         {
@@ -67,5 +53,60 @@ public sealed class PushDispatcher(
             default:
                 return PublishOutcome.Accepted;
         }
+    }
+
+    private async Task<PushMessage?> BuildMessageAsync(
+        ChatDbContext db, Device device, PushNotification n, PushOptions o, CancellationToken ct)
+    {
+        var (local, domain, resource) = ParseJid(n.SenderJid);
+        var data = new Dictionary<string, string>
+        {
+            ["sender"] = n.SenderJid ?? "",
+            ["count"] = n.MessageCount ?? "1"
+        };
+
+        if (domain is not null && string.Equals(domain, chat.Value.MucDomain, StringComparison.OrdinalIgnoreCase))
+        {
+            if (resource is not null && resource == Jid.Local(device.TenantId, device.UserId)) return null;
+
+            var group = local is null ? null : await db.Groups.AsNoTracking()
+                .FirstOrDefaultAsync(g => g.RoomName == local && g.TenantId == device.TenantId && g.DeletedAt == null, ct);
+
+            string? senderName = null;
+            if (!string.IsNullOrEmpty(resource))
+            {
+                senderName = await db.Users.AsNoTracking()
+                    .Where(u => u.TenantId == device.TenantId && u.JidLocal == resource)
+                    .Select(u => u.DisplayName)
+                    .FirstOrDefaultAsync(ct);
+            }
+
+            data["type"] = "groupchat";
+            if (group is not null) data["groupId"] = group.Id.ToString();
+            var body = senderName is null ? o.DefaultBody : $"{senderName}: {o.DefaultBody}";
+            return new PushMessage(device.FcmToken, group?.Name ?? o.DefaultTitle, body, data);
+        }
+
+        string? title = null;
+        if (!string.IsNullOrEmpty(local))
+        {
+            title = await db.Users.AsNoTracking()
+                .Where(u => u.TenantId == device.TenantId && u.JidLocal == local)
+                .Select(u => u.DisplayName)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        data["type"] = "chat";
+        return new PushMessage(device.FcmToken, title ?? o.DefaultTitle, o.DefaultBody, data);
+    }
+
+    private static (string? Local, string? Domain, string? Resource) ParseJid(string? jid)
+    {
+        if (string.IsNullOrEmpty(jid)) return (null, null, null);
+        var slash = jid.IndexOf('/');
+        var bare = slash < 0 ? jid : jid[..slash];
+        var resource = slash < 0 ? null : jid[(slash + 1)..];
+        var at = bare.IndexOf('@');
+        return at < 0 ? (null, bare, resource) : (bare[..at], bare[(at + 1)..], resource);
     }
 }

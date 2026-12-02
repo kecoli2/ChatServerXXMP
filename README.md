@@ -50,7 +50,16 @@ Günlük (`Retention:RunAtUtc`) ve elle çalışır. Tenant'ın `RetentionDays` 
 
 ejabberd `mod_push` (XEP-0357) bildirim gerektiğinde `push.localhost` bileşenine yayın yapar; API bu bileşen olarak bağlanır, cihazı `node` ile bulur, FCM HTTP v1 ile iletir. İçerik sızdırılmaz (sabit gövde, başlıkta gönderen adı). FCM için `Push:Fcm:ServiceAccountJson` (veya `...JsonPath`) ve `ProjectId` gerekir; yoksa bildirimler loglanıp atlanır.
 
-**Henüz yok:** grup mesajları için push. MUC üyeleri odaya katılı değilken mesaj almaz; bunun için MUC/Sub (XEP-0369) gerekir.
+### Grup push (MUC/Sub, XEP-0369)
+
+API, grup oluştururken ve üye eklerken her üyeyi odaya **abone** eder (`urn:xmpp:mucsub:nodes:messages`, takma ad = kullanıcının JID yerel kısmı); üye çıkarılınca aboneliği kaldırır. Mevcut gruplar için `POST /admin/groups/sync-subscriptions` (isteğe bağlı `tenantId`) abonelikleri ve `allow_subscription` seçeneğini tamamlar.
+
+İstemciyi ilgilendiren davranış:
+
+- Kullanıcı odaya **katılmışsa** mesaj normal `groupchat` olarak **bir kez** gelir (çift teslim yok).
+- Katılmamışsa mesaj kullanıcının bare JID'ine `pubsub#event` zarfı içinde gelir; istemci iç mesajı açmalı ve `stanza-id` ile tekrarı ayıklamalı. Çevrimdışıysa aynı zarf offline kuyruğa düşer ve push tetiklenir.
+- Zarflı mesaj kullanıcının kendi MAM arşivine de yazılır; grup geçmişi için oda MAM'i sorgulanmalıdır.
+- Grup push'unda başlık grup adıdır, gövde sabittir. ejabberd bildirimde yalnızca oda JID'ini iletir, **gönderen adı gösterilemez**.
 
 ## Test
 
@@ -63,6 +72,7 @@ ejabberd `mod_push` (XEP-0357) bildirim gerektiğinde `push.localhost` bileşeni
 | `retention-test.mjs` | Retention (sentetik eski veri) |
 | `push-test.mjs` | Push (sahte FCM; API'yi geçici olarak yeniden başlatır) |
 | `limits.mjs`, `cap-test.mjs` | Mesaj boyutu, oda kapasitesi |
+| `mucsub-probe.mjs` | MUC/Sub teslim davranışı (katılmadan, çift teslim, offline) |
 
 ## Bilinen sınırlar ve notlar
 

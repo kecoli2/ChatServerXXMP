@@ -80,6 +80,9 @@ public static class GroupEndpoints
             await ejabberd.SetAffiliationAsync(group.RoomName, o.MucDomain, me.JidLocal, o.XmppDomain, "member", ct);
             foreach (var u in allowed)
                 await ejabberd.SetAffiliationAsync(group.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, "member", ct);
+            await ejabberd.SubscribeRoomAsync(group.RoomName, o.MucDomain, me.JidLocal, o.XmppDomain, me.JidLocal, ct);
+            foreach (var u in allowed)
+                await ejabberd.SubscribeRoomAsync(group.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, u.JidLocal, ct);
             db.Groups.Add(group);
             await db.SaveChangesAsync(ct);
         }
@@ -150,6 +153,7 @@ public static class GroupEndpoints
             {
                 await ejabberd.SetAffiliationAsync(g.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, "member", ct);
                 done.Add(u);
+                await ejabberd.SubscribeRoomAsync(g.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, u.JidLocal, ct);
             }
             var now = DateTime.UtcNow;
             foreach (var u in allowed)
@@ -160,6 +164,7 @@ public static class GroupEndpoints
         {
             foreach (var u in done)
             {
+                try { await ejabberd.UnsubscribeRoomAsync(g.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, CancellationToken.None); } catch { }
                 try { await ejabberd.SetAffiliationAsync(g.RoomName, o.MucDomain, u.JidLocal, o.XmppDomain, "none", CancellationToken.None); } catch { }
             }
             throw;
@@ -188,6 +193,7 @@ public static class GroupEndpoints
         if (member is null) return Results.NotFound();
 
         var target = await db.Users.AsNoTracking().FirstAsync(u => u.TenantId == me.TenantId && u.UserId == userId, ct);
+        try { await ejabberd.UnsubscribeRoomAsync(g.RoomName, o.MucDomain, target.JidLocal, o.XmppDomain, ct); } catch (EjabberdException) { }
         await ejabberd.SetAffiliationAsync(g.RoomName, o.MucDomain, target.JidLocal, o.XmppDomain, "none", ct);
         g.Members.Remove(member);
         await db.SaveChangesAsync(ct);

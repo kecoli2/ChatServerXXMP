@@ -151,6 +151,7 @@ modules:
       public_list: false
       anonymous: false
       mam: true
+      allow_subscription: true
   mod_carboncopy: {}
   mod_stream_mgmt:
     resend_on_timeout: if_offline
