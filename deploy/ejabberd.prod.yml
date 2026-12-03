@@ -118,6 +118,7 @@ s2s_access: s2s
 modules:
   mod_disco: {}
   mod_ping: {}
+  mod_retract_guard: {}
   mod_roster:
     versioning: true
   mod_offline:

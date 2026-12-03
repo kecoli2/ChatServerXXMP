@@ -19,7 +19,8 @@ services:
       retries: 20
 
   ejabberd:
-    image: ghcr.io/processone/ejabberd:latest
+    build: ./ejabberd
+    image: chatserver-ejabberd:local
     container_name: chat-ejabberd
     restart: unless-stopped
     depends_on:

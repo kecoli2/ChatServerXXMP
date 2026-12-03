@@ -23,7 +23,7 @@ Dışarıya yalnızca 80 (HTTPS'e yönlendirir), 443 ve 5222 açılır. PostgreS
 
 ## İlk kurulum
 
-1. API imajını derle: `docker build -t chatserver-api:<sürüm> src/ChatServer.Api` (veya bir registry'den çek). `.env.prod` içindeki `API_IMAGE` değerini bu etikete ayarla.
+1. İmajları derle (veya bir registry'den çek): `docker build -t chatserver-api:<sürüm> src/ChatServer.Api` ve `docker build -t chatserver-ejabberd:<sürüm> ejabberd`. `.env.prod` içindeki `API_IMAGE` ve `EJABBERD_IMAGE` değerlerini bu etiketlere ayarla. ejabberd imajı, sabit özetli resmi imaja `ejabberd/modules` altındaki modülleri derleyip ekler (geri alma yetki denetimi); resmi imajı doğrudan kullanmayın.
 2. `deploy/.env.prod.example` dosyasını `deploy/.env.prod` olarak kopyalayıp doldur. Bu dosya repoya girmez.
 3. SQL Server'da şemayı kur: `deploy/chatapi-schema.sql` betiğini çalıştır. Betik tekrar çalıştırmaya dayanıklıdır (idempotent). Uygulama kullanıcısının `chat` şemasını ve tabloları oluşturma yetkisi gerekir.
 4. Yığını başlat:
@@ -56,7 +56,7 @@ API üretim modunda hatalı yapılandırmayla **başlamaz**: sır uzunlukları, 
 - ejabberd verisi (mesaj arşivi, odalar): `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod exec -T postgres pg_dump -U chat_app chatdb | gzip > chatdb-$(date +%F).sql.gz`
 - ChatApi verisi SQL Server'dadır; yedekleme o sunucunun (Azure SQL) yedek ilkesine tabidir.
 
-**Güncelleme:** yeni imajı derle, `API_IMAGE` etiketini değiştir, yeni migration varsa `chatapi-schema.sql` dosyasını yeniden üretip (`dotnet ef migrations script --idempotent`) çalıştır, ardından `up -d`.
+**Güncelleme:** yeni imajı derle, `API_IMAGE` (modül veya ejabberd değiştiyse `EJABBERD_IMAGE`) etiketini değiştir, yeni migration varsa `chatapi-schema.sql` dosyasını yeniden üretip (`dotnet ef migrations script --idempotent`) çalıştır, ardından `up -d`.
 
 **Sır döndürme:**
 - `JWT_HS256_SECRET`: `.env.prod` ve `jwt.key` birlikte değiştirilip ejabberd ile API yeniden başlatılır. Açık istemci oturumlarının XMPP token'ları (60 dk) geçersiz olur, istemciler yeni token alıp yeniden bağlanır.

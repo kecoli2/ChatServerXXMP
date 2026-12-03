@@ -130,7 +130,7 @@ ardından `docker compose up -d`. Windows güvenlik duvarında 5290 (API), 5222 
 | `limits.mjs`, `cap-test.mjs` | Mesaj boyutu, oda kapasitesi |
 | `directory-test.mjs` | Repzone rehber senkronu (sahte Repzone API gerekir) |
 | `presence-test.mjs` | Roster/presence, teslim ve okundu bilgisi (sahte Repzone API gerekir) |
-| `retract-probe.mjs` | Mesaj geri alma ölçümü; doğrudan XMPP, her modda çalışır. Bir kontrol bilinen açık yüzünden FAIL verir |
+| `retract-probe.mjs` | Geri almayı yalnız yazarın yapabildiği (sahte geri alma senaryoları dahil); doğrudan XMPP, her modda çalışır. `XMPP_WS`, `XMPP_API`, `PG_CONTAINER` ile başka sunucuya yönlendirilir |
 | `clear-test.mjs` | Konuşmayı yalnız kendinden silme, birebir ve grup (sahte Repzone API gerekir) |
 | `group-signals-probe.mjs` | Grupta gövdesiz tepki/teslim/okundu: iletim, arşiv, push; doğrudan XMPP, her modda çalışır |
 | `prod-smoke.mjs` | Üretim yığını uçtan uca (bkz. `deploy/`) |

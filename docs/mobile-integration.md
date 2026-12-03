@@ -193,7 +193,7 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - Gönderen yalnız kendi mesajını ve karşı taraf `displayed` göndermemişken geri alır. **Bu kural yalnız istemcidedir, sunucu zorlamaz.**
 - Alıcı, geri almayı yalnız asıl mesajın göndericisinden geliyorsa uygular ve "Bu mesaj geri alındı" gösterir.
 - **Sunucu asıl mesajı iki tarafın arşivinden de siler** (ölçüldü). Geçmiş sorgusunda yalnız geri alma kaydı gelir: asıl mesaj bulunamasa da bu kayıttan "geri alındı" balonu üretin ve yerel depodaki metni silin.
-- **Bilinen güvenlik açığı:** ejabberd 26.9 silmeden önce göndereni doğrulamıyor. 1:1 konuşmanın karşı tarafı da, mesaj kimliğini kullanarak sizin mesajınızı sunucu arşivinden sildirebiliyor (ölçüldü, `poc/retract-probe.mjs`). Konuşmada olmayan kişi ve grup üyeleri (oda arşivi) sildiremiyor. Üretimden önce sunucu tarafında çözülmeli.
+- **Yalnız yazar geri alabilir (sunucu zorlar).** Başkasının mesajını hedefleyen geri alma iletilmez ve arşive dokunmaz; gönderene `type="error"` (`not-allowed`) döner. Bunu hata olarak işleyin, mesajı yerelde silmeyin. Denetim `ejabberd/modules/mod_retract_guard.erl` içindedir (ejabberd'nin kendisi göndereni doğrulamaz). Karşı tarafa daha önce **aynı kimlikle** mesaj göndermiş biri o kimliğin geri alınmasını engelleyebilir; mesaj kimliklerini rastgele UUID üretin.
 
 ### Yazıyor bilgisi (XEP-0085, yalnız 1:1)
 
