@@ -1,7 +1,7 @@
 import http from "node:http";
 
 const PORT = Number(process.env.PORT ?? 18096);
-const containers = new Set(["files", "images"]);
+const containers = new Set(["files", "images", "image-raw"]);
 const blobs = new Set();
 const requests = [];
 

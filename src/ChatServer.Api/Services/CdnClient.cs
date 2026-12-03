@@ -23,41 +23,51 @@ public sealed class BlobCdnClient(IOptions<CdnStorageOptions> options, ILogger<B
     public async Task<(CdnDeleteResult Result, string? Error)> DeleteAsync(string path, CancellationToken ct)
     {
         var o = options.Value;
-        var image = ChatAttachmentPaths.IsImage(path);
-        var containerName = image ? o.ImagesContainer : o.FilesContainer;
-        if (o.IsOff || string.IsNullOrWhiteSpace(o.ConnectionString) || string.IsNullOrWhiteSpace(containerName))
+        var targets = o.Targets(path, ChatAttachmentPaths.IsImage(path));
+        if (o.IsOff || string.IsNullOrWhiteSpace(o.ConnectionString) || targets.Count == 0)
             return (CdnDeleteResult.NotConfigured, null);
 
         try
         {
-            var container = new BlobContainerClient(o.ConnectionString, containerName);
-            if (!await container.ExistsAsync(ct))
-                return (CdnDeleteResult.Failed, $"container_not_found: {containerName}");
+            var containers = new Dictionary<string, BlobContainerClient>();
+            foreach (var name in targets.Select(t => t.Container).Distinct())
+            {
+                var container = new BlobContainerClient(o.ConnectionString, name);
+                if (!await container.ExistsAsync(ct))
+                    return Failure(path, $"container_not_found: {name}");
+                containers[name] = container;
+            }
 
             var found = 0;
-            foreach (var name in o.BlobNames(path, image))
+            foreach (var (containerName, blobName) in targets)
             {
-                var blob = container.GetBlobClient(name);
+                var blob = containers[containerName].GetBlobClient(blobName);
                 if (o.IsDryRun)
                 {
                     bool exists = await blob.ExistsAsync(ct);
-                    log.LogInformation("cdn dry run: {Container}/{Blob} {State}", containerName, name, exists ? "would be deleted" : "not found");
+                    log.LogInformation("cdn dry run: {Container}/{Blob} {State}", containerName, blobName, exists ? "would be deleted" : "not found");
                     continue;
                 }
                 bool deleted = await blob.DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: ct);
                 if (deleted) found++;
-                log.LogInformation("cdn delete: {Container}/{Blob} {State}", containerName, name, deleted ? "deleted" : "not found");
+                log.LogInformation("cdn delete: {Container}/{Blob} {State}", containerName, blobName, deleted ? "deleted" : "not found");
             }
             if (o.IsDryRun) return (CdnDeleteResult.DryRun, null);
             return (CdnDeleteResult.Deleted, found == 0 ? "blob_not_found" : null);
         }
         catch (RequestFailedException ex)
         {
-            return (CdnDeleteResult.Failed, $"{ex.Status} {ex.ErrorCode}");
+            return Failure(path, $"{ex.Status} {ex.ErrorCode}");
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or AggregateException)
         {
-            return (CdnDeleteResult.Failed, ex.GetType().Name);
+            return Failure(path, ex.GetType().Name);
         }
+    }
+
+    private (CdnDeleteResult, string) Failure(string path, string error)
+    {
+        log.LogWarning("cdn delete failed: {Path} {Error}", path, error);
+        return (CdnDeleteResult.Failed, error);
     }
 }

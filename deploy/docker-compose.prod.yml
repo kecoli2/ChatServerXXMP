@@ -54,7 +54,8 @@ services:
       CdnStorage__ConnectionString: ${CDN_STORAGE_CONNECTION:-}
       CdnStorage__FilesContainer: ${CDN_FILES_CONTAINER:-}
       CdnStorage__ImagesContainer: ${CDN_IMAGES_CONTAINER:-}
-      CdnStorage__ImageBlobNames: ${CDN_IMAGE_BLOB_NAMES:-{path}}
+      CdnStorage__ImagesRawContainer: ${CDN_IMAGES_RAW_CONTAINER:-image-raw}
+      CdnStorage__ImageBlobNames: ${CDN_IMAGE_BLOB_NAMES:-xs/{path},s/{path},m/{path},l/{path},xl/{path}}
       Ejabberd__ApiBaseUrl: "http://ejabberd:5281/api"
       Ejabberd__JwtSecret: ${JWT_HS256_SECRET:?JWT_HS256_SECRET is required}
       RepzoneAuth__SigningKey: ${REPZONE_JWT_SIGNING_KEY:?REPZONE_JWT_SIGNING_KEY is required}

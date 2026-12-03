@@ -69,17 +69,23 @@ public sealed class CdnStorageOptions
     public string ConnectionString { get; set; } = "";
     public string FilesContainer { get; set; } = "";
     public string ImagesContainer { get; set; } = "";
+    public string ImagesRawContainer { get; set; } = "";
     public string ImageBlobNames { get; set; } = "{path}";
 
     public bool IsDryRun => string.Equals(Mode, "dryrun", StringComparison.OrdinalIgnoreCase);
     public bool IsOff => !IsDryRun && !string.Equals(Mode, "delete", StringComparison.OrdinalIgnoreCase);
 
-    public IEnumerable<string> BlobNames(string path, bool image)
+    public IReadOnlyList<(string Container, string Blob)> Targets(string path, bool image)
     {
-        if (!image) return [path];
+        if (!image)
+            return string.IsNullOrWhiteSpace(FilesContainer) ? [] : [(FilesContainer, path)];
+        if (string.IsNullOrWhiteSpace(ImagesContainer) || string.IsNullOrWhiteSpace(ImagesRawContainer))
+            return [];
+
         var templates = ImageBlobNames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(t => t.Contains("{path}")).ToArray();
-        return (templates.Length == 0 ? ["{path}"] : templates).Select(t => t.Replace("{path}", path)).Distinct();
+        var copies = (templates.Length == 0 ? ["{path}"] : templates).Select(t => (ImagesContainer, t.Replace("{path}", path)));
+        return copies.Prepend((ImagesRawContainer, path)).Distinct().ToList();
     }
 }
 

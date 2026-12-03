@@ -51,14 +51,28 @@ resetClears();
 let groupId;
 try {
   if (MODE === "dryrun") {
-    const p = path("deneme.pdf");
-    await seed([`files/${p}`]);
-    await register(A, p, B);
+    const p = path("deneme.pdf"), img = path("deneme.jpg");
+    await seed([`files/${p}`, `image-raw/${img}`, `images/xs/${img}`]);
+    await register(A, p, B); await register(A, img, B);
     await clear(A, B); await clear(B, A);
     const s = await state();
     check("Dry-run: depoya silme istegi gitmedi", !s.requests.some(r => r.startsWith("DELETE")), s.requests.join(" | "));
     check("Dry-run: depoda dosyaya bakildi", s.requests.some(r => r === `HEAD files/${p}`));
+    check("Dry-run: resimde orijinale ve bes kopyaya bakildi", [`image-raw/${img}`, ...["xs", "s", "m", "l", "xl"].map(v => `images/${v}/${img}`)].every(b => s.requests.includes(`HEAD ${b}`)));
     check("Dry-run: dosya duruyor, kayit bekliyor", (await has(`files/${p}`)) && record(p)[0].startsWith("suresi duruyor"), record(p)[0]);
+  } else if (MODE === "badraw" || MODE === "noraw") {
+    const img = path("resim.jpg"), doc = path("belge.pdf");
+    await seed([`image-raw/${img}`, `images/xs/${img}`, `files/${doc}`]);
+    await register(A, img, B); await register(A, doc, B);
+    await clear(A, B); await clear(B, A);
+    const s = await state();
+    check("Orijinal konteyneri hazir degilken resmin hicbir kopyasi silinmiyor", s.blobs.includes(`image-raw/${img}`) && s.blobs.includes(`images/xs/${img}`) && !s.requests.some(r => r.startsWith("DELETE image")), s.requests.join(" | "));
+    check("Resim kaydi acik kaliyor (sonra yeniden denenir)", record(img)[0].startsWith(MODE === "badraw" ? "suresi duruyor container_not_found: yok" : "suresi duruyor -"), record(img)[0]);
+    check("Belge silme bundan etkilenmiyor", !s.blobs.includes(`files/${doc}`), record(doc)[0]);
+    if (MODE === "badraw") {
+      const logs = spawnSync("docker", ["logs", process.env.API_CONTAINER ?? "chat-api-verify"], { encoding: "utf8" });
+      check("Bulunamayan konteyner gunluge uyari yaziyor", `${logs.stdout}${logs.stderr}`.includes("container_not_found: yok"));
+    }
   } else {
     const bad = ["/cdn/a.jpg", `250/OperationalData/Chat/test-${run}-x.jpg`, `${T}/OperationalData/Product/test-${run}-x.jpg`, `${T}/OperationalData/Chat/../test-${run}-x.jpg`,
       `https://cdn.repzone.com/${path("x.jpg")}`, path("x.exe"), `${T}/OperationalData/Chat/kisa.jpg`, `${T}/MasterData/Representative/test-${run}-x.jpg`];
@@ -94,11 +108,11 @@ try {
 
     resetClears();
     const p4 = path("resim.jpg");
-    await seed([`images/${p4}`, `images/xs/${p4}`, `images/xl/${p4}`, `files/${p4}`]);
+    await seed([`image-raw/${p4}`, ...["xs", "s", "m", "l", "xl"].map(v => `images/${v}/${p4}`), `files/${p4}`]);
     await register(A, p4, B);
     await clear(A, B); await clear(B, A);
     const left = (await state()).blobs;
-    check("Resim, resim konteynerinde tum ad kaliplariyla siliniyor; dosya konteynerine dokunulmuyor", left.length === 1 && left[0] === `files/${p4}`, left.join(" | "));
+    check("Resmin orijinali (image-raw) ve bes kopyasi siliniyor; dosya konteynerine dokunulmuyor", left.length === 1 && left[0] === `files/${p4}`, left.join(" | "));
 
     const g = (await call("POST", "/chat/groups", { user: A, body: { name: "Ek grubu", memberUserIds: [B] } })).json;
     groupId = g.id;

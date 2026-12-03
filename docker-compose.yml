@@ -69,7 +69,8 @@ services:
       CdnStorage__ConnectionString: ${CDN_STORAGE_CONNECTION:-}
       CdnStorage__FilesContainer: ${CDN_FILES_CONTAINER:-}
       CdnStorage__ImagesContainer: ${CDN_IMAGES_CONTAINER:-}
-      CdnStorage__ImageBlobNames: ${CDN_IMAGE_BLOB_NAMES:-{path}}
+      CdnStorage__ImagesRawContainer: ${CDN_IMAGES_RAW_CONTAINER:-image-raw}
+      CdnStorage__ImageBlobNames: ${CDN_IMAGE_BLOB_NAMES:-xs/{path},s/{path},m/{path},l/{path},xl/{path}}
       Chat__XmppHost: ${CHAT_PUBLIC_HOST:-localhost}
       Chat__WebSocketUrl: ws://${CHAT_PUBLIC_HOST:-localhost}:5280/ws
       Admin__ApiKey: ${DEV_ADMIN_KEY}
