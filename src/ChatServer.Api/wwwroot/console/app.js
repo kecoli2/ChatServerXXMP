@@ -10,6 +10,10 @@
   const NS_HINTS = 'urn:xmpp:hints';
   const NS_STATES = 'http://jabber.org/protocol/chatstates';
   const NS_RETRACT = 'urn:xmpp:message-retract:1';
+  const NS_REACTIONS = 'urn:xmpp:reactions:0';
+  const NS_REPLY = 'urn:xmpp:reply:0';
+  const NS_FORWARD = 'urn:repzone:chat:0';
+  const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '🎉', '✅'];
   const RETRACTED_TEXT = 'Bu mesaj geri alındı';
   const CHAT_STATES = ['composing', 'paused', 'active', 'inactive', 'gone'];
   const PAUSE_AFTER = 5000, REPEAT_COMPOSING = 20000, TYPING_EXPIRES = 60000;
@@ -268,7 +272,7 @@
   }
 
   function getConv(acc, key, init) {
-    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, ...init };
+    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, reactions: new Map(), groupMarks: new Map(), replyTo: null, reactingTo: null, ...init };
     return acc.convs[key];
   }
 
@@ -312,19 +316,96 @@
     refreshConv(acc, conv);
   }
 
-  async function sendMark(acc, peer, name, xmlns, id) {
+  async function sendMark(acc, peer, name, xmlns, id, type = 'chat') {
     try {
-      await acc.xmpp.send(xml('message', { type: 'chat', to: peer, id: uid() }, xml(name, { xmlns, id }), xml('store', { xmlns: NS_HINTS })));
+      await acc.xmpp.send(xml('message', { type, to: peer, id: uid() }, xml(name, { xmlns, id }), xml('store', { xmlns: NS_HINTS })));
     } catch (e) { log(acc, 'err', `${name}: ${e.message || e}`); }
   }
 
   function markRead(acc, conv) {
-    if (!conv || conv.type !== 'chat' || acc.status !== 'online' || document.hidden) return;
+    if (!conv || acc.status !== 'online' || document.hidden) return;
     if (acc.id !== state.activeId || viewingConv(acc) !== conv) return;
     const last = [...conv.msgs].reverse().find(m => !m.out && m.markable && m.id && !isRetracted(conv, m));
     if (!last || conv.readSent === last.id) return;
     conv.readSent = last.id;
-    sendMark(acc, conv.jid, 'displayed', NS_MARKERS, last.id);
+    sendMark(acc, conv.jid, 'displayed', NS_MARKERS, last.id, conv.type === 'group' ? 'groupchat' : 'chat');
+  }
+
+  function refreshOpen(acc, conv) {
+    if (acc.id === state.activeId && viewingConv(acc) === conv) updateMessages(acc);
+  }
+
+  function applySignal(acc, msg, ts) {
+    if (msg.attrs.type === 'error') return false;
+    if (applyReaction(acc, msg, ts)) return true;
+    return msg.attrs.type === 'groupchat' ? applyGroupMarks(acc, msg) : applyMarks(acc, msg);
+  }
+
+  function applyReaction(acc, msg, ts) {
+    const node = msg.getChild('reactions', NS_REACTIONS);
+    if (!node) return false;
+    const [from, nick] = (msg.attrs.from || '').split('/');
+    const group = msg.attrs.type === 'groupchat';
+    if (group && !nick) return true;
+    const conv = group ? groupConv(acc, from) : chatConv(acc, from === acc.myBare ? (msg.attrs.to || '').split('/')[0] : from);
+    setReaction(acc, conv, node.attrs.id, group ? nick : from.split('@')[0], node.getChildren('reaction').map(r => r.text().trim()).filter(Boolean), ts);
+    return true;
+  }
+
+  function setReaction(acc, conv, target, sender, emojis, ts) {
+    if (!target) return;
+    const bySender = conv.reactions.get(target) || new Map();
+    conv.reactions.set(target, bySender);
+    if (bySender.get(sender)?.ts > ts) return;
+    bySender.set(sender, { emojis, ts });
+    refreshOpen(acc, conv);
+  }
+
+  async function react(acc, conv, m, emoji) {
+    if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
+    const mine = conv.reactions.get(m.id)?.get(acc.myLocal)?.emojis || [];
+    const next = mine.includes(emoji) ? [] : [emoji];
+    conv.reactingTo = null;
+    try {
+      await acc.xmpp.send(xml('message', { type: conv.type === 'group' ? 'groupchat' : 'chat', to: conv.jid, id: uid() },
+        xml('reactions', { xmlns: NS_REACTIONS, id: m.id }, ...next.map(e => xml('reaction', {}, e))), xml('store', { xmlns: NS_HINTS })));
+    } catch (e) { toast(`Tepki gönderilemedi: ${e.message || e}`, true); return; }
+    setReaction(acc, conv, m.id, acc.myLocal, next, Date.now());
+    updateMessages(acc);
+  }
+
+  function applyGroupMarks(acc, msg) {
+    const received = msg.getChild('received', NS_RECEIPTS);
+    const displayed = msg.getChild('displayed', NS_MARKERS);
+    if (!received && !displayed) return false;
+    const [room, nick] = (msg.attrs.from || '').split('/');
+    if (!nick) return true;
+    const conv = groupConv(acc, room);
+    if (nick === acc.myLocal) { if (displayed) conv.readSent = displayed.attrs.id; return true; }
+    const marks = conv.groupMarks.get(nick) || { delivered: new Set(), read: new Set() };
+    conv.groupMarks.set(nick, marks);
+    if (received) marks.delivered.add(received.attrs.id);
+    if (displayed) marks.read.add(displayed.attrs.id);
+    refreshOpen(acc, conv);
+    return true;
+  }
+
+  function groupStates(acc, conv) {
+    const index = new Map(conv.msgs.map((m, i) => [m.id, i]));
+    const upTo = (ids) => [...ids].reduce((max, id) => Math.max(max, index.get(id) ?? -1), -1);
+    const members = [...conv.groupMarks].map(([nick, marks]) => {
+      const read = upTo(marks.read);
+      return { name: senderName(acc, nick), read, delivered: Math.max(read, upTo(marks.delivered)) };
+    });
+    const total = (acc.groups.find(g => g.roomJid === conv.jid)?.memberCount ?? members.length + 1) - 1;
+    return (i) => {
+      const read = members.filter(x => x.read >= i).map(x => x.name);
+      const delivered = members.filter(x => x.delivered >= i).map(x => x.name);
+      const title = `Okuyan: ${read.join(', ') || 'yok'}\nTeslim: ${delivered.join(', ') || 'yok'}`;
+      if (read.length) return { cls: 'read', text: `✓✓ okundu ${read.length}/${total}`, title };
+      if (delivered.length) return { cls: 'delivered', text: `✓✓ teslim ${delivered.length}/${total}`, title };
+      return { cls: 'sent', text: STATES.sent, title };
+    };
   }
 
   function applyMarks(acc, msg) {
@@ -344,12 +425,14 @@
     return true;
   }
 
+  const extrasOf = (msg) => ({ markable: !!msg.getChild('markable', NS_MARKERS), replyTo: msg.getChild('reply', NS_REPLY)?.attrs.id || null, forwarded: !!msg.getChild('forward-mark', NS_FORWARD) });
+
   function chatMessage(acc, msg, extra) {
     const bare = (msg.attrs.from || '').split('/')[0];
     const out = bare === acc.myBare;
     return {
       peer: out ? (msg.attrs.to || '').split('/')[0] : bare,
-      m: { who: '', out, body: msg.getChildText('body'), id: msg.attrs.id, markable: !!msg.getChild('markable', NS_MARKERS), ...extra },
+      m: { who: '', out, body: msg.getChildText('body'), id: msg.attrs.id, ...extrasOf(msg), ...extra },
     };
   }
 
@@ -359,14 +442,14 @@
 
   function groupMessage(acc, msg, extra) {
     const res = (msg.attrs.from || '').split('/')[1] || '';
-    return { who: res, out: res === acc.myLocal, body: msg.getChildText('body'), id: msg.attrs.id, ...extra };
+    return { who: res, out: res === acc.myLocal, body: msg.getChildText('body'), id: msg.attrs.id, ...extrasOf(msg), ...extra };
   }
 
   function addArchived(acc, it, conv) {
     const ts = it.stamp ? Date.parse(it.stamp) : Date.now();
     const inner = mucsubMessage(it.msg);
     const msg = inner || it.msg;
-    if (!inner && (applyRetract(acc, msg, ts) || applyMarks(acc, msg))) return;
+    if ((!inner && applyRetract(acc, msg, ts)) || applySignal(acc, msg, ts)) return;
     if (!msg.getChildText('body')) return;
     const keys = ['a:' + it.id];
     if (msg.attrs.id) keys.push('m:' + msg.attrs.id);
@@ -518,7 +601,9 @@
   function handleMessage(acc, st) {
     if (st.getChild('event', NS_EVENT)) {
       const inner = mucsubMessage(st);
-      if (inner) addIncoming(acc, inner, st, true);
+      if (!inner) return;
+      const stamp = (inner.getChild('delay', NS_DELAY) || st.getChild('delay', NS_DELAY))?.attrs.stamp;
+      if (!applySignal(acc, inner, stamp ? Date.parse(stamp) : Date.now())) addIncoming(acc, inner, st, true);
       return;
     }
     if (st.getChild('result', NS_MAM)) return;
@@ -526,7 +611,7 @@
     if (applyChatState(acc, st)) return;
     const delayed = st.getChild('delay', NS_DELAY);
     if (applyRetract(acc, st, delayed ? Date.parse(delayed.attrs.stamp) : Date.now())) return;
-    if (applyMarks(acc, st)) return;
+    if (applySignal(acc, st, delayed ? Date.parse(delayed.attrs.stamp) : Date.now())) return;
     if (!st.getChildText('body')) return;
     addIncoming(acc, st, st, false);
   }
@@ -545,7 +630,8 @@
     const ts = delay ? Date.parse(delay.attrs.stamp) : Date.now();
     if (msg.attrs.type === 'groupchat') {
       ensureGroupKnown(acc, bare);
-      pushMsg(acc, groupConv(acc, bare), groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope, stamped: !!delay }));
+      const m = groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope, stamped: !!delay });
+      if (pushMsg(acc, groupConv(acc, bare), m) && !m.out && m.markable && m.id) sendMark(acc, bare, 'received', NS_RECEIPTS, m.id, 'groupchat');
     } else {
       const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer), stamped: !!delay });
       if (!m.out && m.id && msg.getChild('request', NS_RECEIPTS)) sendMark(acc, peer, 'received', NS_RECEIPTS, m.id);
@@ -602,7 +688,7 @@
     if (conv.loaded || !acc.xmpp || acc.status !== 'online') return;
     conv.loaded = true;
     try {
-      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid, start: acc.cleared[conv.jid] } : { withJid: conv.jid, max: 200 });
+      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid, start: acc.cleared[conv.jid], max: 200 } : { withJid: conv.jid, max: 200 });
       for (const it of items) addArchived(acc, it, conv);
       updateMessages(acc);
       markRead(acc, conv);
@@ -618,14 +704,55 @@
     if (text.length > MAX_LEN) { toast(`Mesaj en fazla ${MAX_LEN} karakter olabilir`, true); return; }
     if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
     const id = uid();
+    const target = conv.replyTo && conv.msgs.find(m => m.id === conv.replyTo);
+    const reply = target ? [xml('reply', { xmlns: NS_REPLY, id: target.id, to: replyAuthor(acc, conv, target) })] : [];
+    conv.replyTo = null;
+    renderReplyBar(acc, conv);
     if (conv.type === 'group') {
-      await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id }, xml('body', {}, text)));
+      await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id }, xml('body', {}, text), xml('markable', { xmlns: NS_MARKERS }), ...reply));
     } else {
       stopComposing(acc, conv, false);
-      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id }, xml('body', {}, text),
+      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id }, xml('body', {}, text), ...reply,
         xml('request', { xmlns: NS_RECEIPTS }), xml('markable', { xmlns: NS_MARKERS }), xml('active', { xmlns: NS_STATES })));
-      pushMsg(acc, conv, { who: '', out: true, body: text, id, ts: Date.now(), keys: ['m:' + id] });
+      pushMsg(acc, conv, { who: '', out: true, body: text, id, ts: Date.now(), keys: ['m:' + id], replyTo: target?.id || null });
     }
+  }
+
+  function replyAuthor(acc, conv, target) {
+    if (conv.type === 'group') return `${conv.jid}/${target.who || acc.myLocal}`;
+    return target.out ? acc.myBare : conv.jid;
+  }
+
+  function quoteText(acc, conv, id) {
+    const target = conv.msgs.find(m => m.id === id);
+    if (!target) return 'Yanıtlanan mesaj';
+    const author = target.out ? 'Siz' : conv.type === 'group' ? senderName(acc, target.who) : conv.title;
+    const text = previewText(conv, target);
+    return `${author}: ${text.length > 90 ? text.slice(0, 90) + '…' : text}`;
+  }
+
+  function renderReplyBar(acc, conv) {
+    const bar = $('#replyBar');
+    if (!bar) return;
+    bar.hidden = !conv.replyTo;
+    if (!conv.replyTo) { bar.replaceChildren(); return; }
+    bar.replaceChildren(el('span', {}, 'Yanıtlanıyor · ' + quoteText(acc, conv, conv.replyTo)),
+      el('button', { class: 'x', title: 'Vazgeç', onclick: () => { conv.replyTo = null; renderReplyBar(acc, conv); } }, '×'));
+  }
+
+  function reactionRow(acc, conv, m) {
+    const totals = new Map();
+    for (const [sender, { emojis }] of conv.reactions.get(m.id) || []) {
+      for (const emoji of emojis) {
+        const t = totals.get(emoji) || { names: [], mine: false };
+        t.names.push(sender === acc.myLocal ? 'Siz' : senderName(acc, sender));
+        t.mine ||= sender === acc.myLocal;
+        totals.set(emoji, t);
+      }
+    }
+    if (!totals.size) return null;
+    return el('div', { class: 'reacts' }, ...[...totals].map(([emoji, t]) =>
+      el('button', { class: 'react' + (t.mine ? ' mine' : ''), title: t.names.join(', '), onclick: () => react(acc, conv, m, emoji) }, t.names.length > 1 ? `${emoji} ${t.names.length}` : emoji)));
   }
 
   const fmtTime = (ts) => new Date(ts).toLocaleTimeString('tr-TR');
@@ -657,13 +784,23 @@
     if (!box || !conv) return;
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     const stateOf = outStates(conv);
+    const groupState = conv.type === 'group' ? groupStates(acc, conv) : null;
     box.replaceChildren(...conv.msgs.map((m, i) => {
       const gone = conv.type === 'chat' && isRetracted(conv, m);
       const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
+      const gs = groupState && m.out ? groupState(i) : null;
+      const usable = !gone && !!m.id;
       return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') + (gone ? ' retracted' : '') },
         conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || '?', acc.photos[m.who], acc.tenantId, { small: true }), senderName(acc, m.who)) : null,
+        m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
+        m.replyTo && !gone ? el('div', { class: 'quote' }, quoteText(acc, conv, m.replyTo)) : null,
         gone ? RETRACTED_TEXT : m.body,
+        usable ? reactionRow(acc, conv, m) : null,
+        usable && conv.reactingTo === m.id ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null,
         el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,
+          gs ? el('span', { class: 'state ' + gs.cls, title: gs.title }, gs.text) : null,
+          usable ? el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki') : null,
+          usable ? el('button', { class: 'act', onclick: () => { conv.replyTo = m.id; renderReplyBar(acc, conv); $('#msgInput')?.focus(); } }, 'Yanıtla') : null,
           st && st !== 'read' && m.id ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null));
     }));
     if (stick) box.scrollTop = box.scrollHeight;
@@ -677,7 +814,7 @@
       const r = await api(acc, 'DELETE', `/chat/conversations/${group ? 'group' : 'direct'}/${target}`);
       acc.cleared[conv.jid] = Date.parse(r.clearedAt);
     } catch (e) { toast(`Sohbet silinemedi: ${e.message}`, true); return; }
-    Object.assign(conv, { msgs: [], unread: 0, draft: '', readSent: null });
+    Object.assign(conv, { msgs: [], unread: 0, draft: '', readSent: null, replyTo: null, reactingTo: null });
     if (group) acc.activeGroup = null; else acc.activeChat = null;
     render();
     toast('Sohbet sizden silindi');
@@ -701,7 +838,8 @@
   }
 
   function buildPane(acc, conv, extra) {
-    const input = el('textarea', { rows: 2, maxlength: MAX_LEN, placeholder: 'Mesaj yazın (Enter: gönder, Shift+Enter: yeni satır)' });
+    const input = el('textarea', { id: 'msgInput', rows: 2, maxlength: MAX_LEN, placeholder: 'Mesaj yazın (Enter: gönder, Shift+Enter: yeni satır)' });
+    const replyBar = el('div', { class: 'replybar', id: 'replyBar', hidden: true });
     input.value = conv.draft || '';
     const count = el('div', { class: 'count' }, `${input.value.length}/${MAX_LEN}`);
     input.addEventListener('input', () => { conv.draft = input.value; count.textContent = `${input.value.length}/${MAX_LEN}`; userTyped(acc, conv, input.value); });
@@ -716,6 +854,7 @@
         clearButton(acc, conv)),
       extra || null,
       el('div', { class: 'messages', id: 'msgs' }),
+      replyBar,
       el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));
     return pane;
   }
@@ -789,6 +928,7 @@
     renderChatList(acc);
     const conv = acc.activeChat && acc.convs[acc.activeChat];
     $('#paneChat').replaceChildren(conv ? buildPane(acc, conv) : el('div', { class: 'empty', style: 'height:100%;display:flex' }, 'Soldan bir kişi seçin.'));
+    if (conv) renderReplyBar(acc, conv);
     updateMessages(acc);
   }
 
@@ -877,6 +1017,7 @@
     if (acc.creatingGroup) { pane.replaceChildren(renderCreateGroup(acc)); return; }
     const conv = acc.activeGroup && acc.convs[acc.activeGroup];
     pane.replaceChildren(conv ? buildPane(acc, conv, groupExtra(acc, conv)) : el('div', { class: 'empty', style: 'height:100%;display:flex' }, 'Bir grup seçin veya yeni grup oluşturun.'));
+    if (conv) renderReplyBar(acc, conv);
     updateMessages(acc);
   }
 

@@ -155,7 +155,7 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 
 `with` alanı verilmezse sonuç tüm yazışmalardır; kişi listesinde "son yazışmalar" sıralaması bununla kurulabilir.
 
-### Teslim ve okundu bilgisi (XEP-0184 / XEP-0333, yalnız 1:1)
+### Teslim ve okundu bilgisi (XEP-0184 / XEP-0333, 1:1; grup için bölüm 5)
 
 - **Giden mesaja** ekleyin: `<request xmlns="urn:xmpp:receipts"/>` ve `<markable xmlns="urn:xmpp:chat-markers:0"/>`.
 - **Teslim** (mesaj cihaza ulaşınca, `request` varsa):
@@ -209,6 +209,22 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - Gösterge şu durumlarda kalkar: `paused`, `active`, `inactive`, `gone`, o kişiden mesaj gelmesi, kişinin `unavailable` olması. `paused` kaybolabileceği için alıcı bir zaman aşımı da koymalı (konsolda 60 sn); uzun yazarken `composing`'i yaklaşık 20 sn'de bir yineleyin.
 - `no-store` sayesinde arşive yazılmaz ve sonradan teslim edilmez.
 
+### Tepki, yanıt ve iletme (1:1 ve grup)
+
+Tepki (XEP-0444); grupta `type="groupchat"` ve `to` = oda JID:
+
+```xml
+<message type="chat" to="t7u201@localhost" id="<uuid>">
+  <reactions xmlns="urn:xmpp:reactions:0" id="HEDEF-MESAJ-ID"><reaction>👍</reaction></reactions>
+  <store xmlns="urn:xmpp:hints"/>
+</message>
+```
+
+- Her gönderim o kişinin o mesajdaki tepkilerinin **tamamıdır**; `reaction` öğesi yoksa tepki kaldırılmıştır. Kişi + mesaj başına en yeni zamanlı olanı tutun.
+- Gövde yoktur: push üretmez; `store` ipucu olmazsa oda arşivine yazılmaz.
+- Yanıt (XEP-0461): gövdeli mesaja `<reply xmlns="urn:xmpp:reply:0" id="HEDEF" to="yazarJid"/>` (grupta `oda/nick`). Hedef yerelde yoksa yedek bir metin gösterin.
+- İletilmiş mesaj: `<forward-mark xmlns="urn:repzone:chat:0"/>`.
+
 ## 5. Grup sohbeti: odaya KATILMAYIN
 
 **Kural: istemci MUC odasına hiç katılmaz (presence göndermez).** Üyelikte API sizin yerinize aboneliği yönetir. Nedeni ölçüldü: odaya katılan bir istemcinin bağlantısı sert kopunca (uygulama öldürülürse, ağ düşerse) oda onu yaklaşık 300 saniye "katılımcı" sayar ve aynı kullanıcının yeni oturumuna oda mesajı vermez. Katılmadan hem alma hem gönderme çalışır.
@@ -233,6 +249,16 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - **Çevrimdışıyken gelen zarf:** gönderim zamanı iç `message`'da değil, **dış** zarftaki `<delay xmlns="urn:xmpp:delay">` içindedir. Okunmazsa mesaj bağlanma saatiyle görünür.
 - **Üyelik değişikliği bildirilmez:** gruba eklenen, çıkarılan veya grubu silinen kullanıcıya XMPP'den haber gelmez. Grup listesini sohbet ekranı açılırken yenileyin. Üye olmayanın gönderdiği mesaj `type="error"` ile döner: kullanıcıya gösterin ve listeyi yenileyin.
 - Çıkarılmış üyenin adı `GET /chat/groups/{id}` listesinde yoktur; eski mesajları için yedek bir etiket gösterin. Yeniden veya sonradan eklenen üye, oda geçmişinin tamamını görür.
+
+### Grupta teslim ve okundu (XEP-0184 / XEP-0333)
+
+- Giden grup mesajına `<markable xmlns="urn:xmpp:chat-markers:0"/>` ekleyin; yalnız `markable` mesajlara karşılık verin.
+- Teslim: `<message type="groupchat" to="ODA" id="<uuid>"><received xmlns="urn:xmpp:receipts" id="MESAJ-ID"/><store xmlns="urn:xmpp:hints"/></message>`
+- Okundu: aynı biçimde `<displayed xmlns="urn:xmpp:chat-markers:0" id="MESAJ-ID"/>`.
+- Kimin gönderdiği iç `message`'ın `from` kaynağıdır (`oda/nick`). Gönderen kendi işaretini de geri alır: kendi `displayed` kaydınızı "buraya kadar okudum" bilgisi olarak kullanın, sayaçlara katmayın.
+- `displayed` (ve konsolda `received`) o mesaja **kadar** olan mesajları kapsar. "Okundu n/m" için m = üye sayısı − 1.
+- Ölçüldü (`poc/group-signals-probe.mjs`, 18/18): odaya katılmadan gönderilen gövdesiz `reactions`, `received`, `displayed` tüm abonelere iletilir, `store` ile oda arşivinde ve abonenin kendi arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir ve push üretmez.
+- Bu işaretler arşiv sayfasında yer tutar: grup geçmişinde sayfa boyutunu geniş tutun veya mesaj sayısı yetene kadar geriye sayfalayın.
 
 ## 6. Push bildirimi (FCM)
 

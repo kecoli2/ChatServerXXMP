@@ -132,6 +132,7 @@ ardından `docker compose up -d`. Windows güvenlik duvarında 5290 (API), 5222 
 | `presence-test.mjs` | Roster/presence, teslim ve okundu bilgisi (sahte Repzone API gerekir) |
 | `retract-probe.mjs` | Mesaj geri alma ölçümü; doğrudan XMPP, her modda çalışır. Bir kontrol bilinen açık yüzünden FAIL verir |
 | `clear-test.mjs` | Konuşmayı yalnız kendinden silme, birebir ve grup (sahte Repzone API gerekir) |
+| `group-signals-probe.mjs` | Grupta gövdesiz tepki/teslim/okundu: iletim, arşiv, push; doğrudan XMPP, her modda çalışır |
 | `prod-smoke.mjs` | Üretim yığını uçtan uca (bkz. `deploy/`) |
 | `mucsub-probe.mjs`, `mucsub-send-probe.mjs` | MUC/Sub teslim davranışı (katılmadan gönderme, ölü katılımcı) |
 
