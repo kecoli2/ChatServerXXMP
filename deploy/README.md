@@ -74,4 +74,4 @@ API üretim modunda hatalı yapılandırmayla **başlamaz**: sır uzunlukları, 
 - Key Vault entegrasyonu; sırlar şu an ortam dosyasından gelir. Dosyanın izinlerini kısıtla veya Azure Key Vault'tan çalışma anında üret.
 - Asimetrik JWT (JWKS): Repzone backend HS256 kullandığı sürece API aynı simetrik anahtarı bilmek zorundadır.
 - İzleme ve alarm altyapısı, log toplama.
-- CDN dosya silme (`ICdnClient` yapılandırılmamış).
+- CDN önbelleğinin temizlenmesi. (Depodan sohbet eki silme `CDN_STORAGE_*` ayarlarıyla açılır; bkz. ana `README.md`.)

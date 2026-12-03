@@ -74,15 +74,31 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 - Sunucu zaman damgası taşıyan (arşiv veya `<delay>`) ve `clearedAt`'ten eski olan her mesajı atın: silmeden önce çevrimdışı kuyruğa düşen mesaj bağlanınca yine gelir (ölçüldü). Damgasız canlı mesajı atmayın.
 - Birebir konuşmada sunucu çağıranın arşivini temizler; karşı tarafınki durur.
 - **Grupta oda arşivi ortaktır, silinmez.** Oda geçmişini sorgularken MAM `start` alanına `clearedAt` verin.
-- Silme geri alınamaz. CDN'deki görseller silinmez (karşı taraf görmeye devam eder).
+- Silme geri alınamaz. Ek dosyaları tek taraf silince durur; birebirde **iki taraf da** silince depodan silinir (bkz. Ekler). Grup sohbetini silmek dosya silmez.
 
 ### Ekler
 
-Görsel mesajı için dosya mevcut CDN'e yüklenir, mesajda yalnızca yol taşınır. Yol Chat API'ye kaydedilir (tenant retention süresi dolunca silinebilmesi için):
+Dosya mevcut CDN/depolamaya yüklenir, mesajda yalnızca göreli yol taşınır. Mesaj başına **tek dosya**:
 
-`POST /chat/attachments` `{ "path": "/cdn/...", "conversationType": "direct" | "group", "conversationId": "<karşı userId | grup id>", "sizeBytes": 12345 }` → 201 `{ "id": "..." }`
+```xml
+<body>açıklama veya yedek metin</body>
+<x xmlns="jabber:x:oob"><url>250/OperationalData/Chat/{guid}.jpg</url></x>
+<media xmlns="urn:repzone:chat:0" kind="image|video|audio|document" path="250/OperationalData/Chat/{guid}.ext"
+       name="teklif.pdf" mime="application/pdf" size="12345" duration="12" thumb="250/OperationalData/Chat/{guid}_thumb.jpg" fallback="true"/>
+```
 
-Önerilen mesaj biçimi: normal `body` metni ve XEP-0066 `<x xmlns="jabber:x:oob"><url>cdn-yolu</url></x>` (mesaj başına en fazla 2 görsel).
+- `fallback="true"`: açıklama yoktur, `body` yalnız yedek metindir ("📷", "🎬", "🎤", "📄 ad"); balonda gösterilmez. Push'ta görünebilir, dosya yolu görünmez.
+- `media` olmayan, yalnız OOB'li mesajda tür uzantıdan çıkarılır.
+- Resim ve video küçük resmi görsel CDN'inden (`images/xs/{yol}` küçük, `images/xl/{yol}` tam); video, ses ve belge dosya deposundan okunur.
+- Sınırlar (istemcide): video 60 sn / 25 MB, belge 20 MB, ses 5 dk, resim en fazla 1920 px.
+
+**Kayıt (zorunlu):** yüklenen her dosya (küçük resim ayrıca) kaydedilir; iletilen ek hedef konuşma için de kaydedilir.
+
+`POST /chat/attachments` `{ "path": "250/OperationalData/Chat/{guid}.jpg", "conversationType": "direct" | "group", "conversationId": "<karşı userId | grup id>", "sizeBytes": 12345 }` → 201 `{ "id": "..." }`
+
+- Yol yalnız `{kendi tenantId}/OperationalData/Chat/{ad}.{uzantı}` olabilir (`ad`: 8-100 harf, rakam, `-`, `_`; uzantı: jpg jpeg png gif webp heic mp4 mov 3gp m4a aac mp3 ogg pdf doc docx xls xlsx csv). Aksi halde 400 `invalid_path`.
+- Dosya şu durumlarda depodan silinir: birebir konuşmayı **iki taraf da** sildiyse (silmelerden önce kaydedilmiş ekler) veya tenant saklama süresi dolduysa. Aynı yol başka bir konuşmada hâlâ kayıtlıysa dosya durur. Kaydedilmeyen dosya hiç silinmez.
+- Silinmiş dosyaya ait balonda "dosya artık yok" gösterin. CDN önbelleği bir süre eski kopyayı sunabilir.
 
 ### Cihaz (push)
 
@@ -106,7 +122,7 @@ Görsel mesajı için dosya mevcut CDN'e yüklenir, mesajda yalnızca yol taşı
 
 ### Sınırlar
 
-Mesaj en fazla **2000 karakter** (mobil ve sunucu tarafında sınırlayın), mesaj başına en fazla **2 görsel**, grup adı 100 karakter, grup üye sınırı `Chat:MaxGroupMembers` (varsayılan 50), kullanıcı başına 10 cihaz.
+Mesaj en fazla **2000 karakter** (mobil ve sunucu tarafında sınırlayın), mesaj başına **tek ek**, grup adı 100 karakter, grup üye sınırı `Chat:MaxGroupMembers` (varsayılan 50), kullanıcı başına 10 cihaz.
 
 ## 3. XMPP bağlantısı
 

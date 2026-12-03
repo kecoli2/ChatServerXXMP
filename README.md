@@ -44,7 +44,9 @@ Kullanıcı uçları Repzone JWT ister (`TenantId` ve `UserId` claim'leri; adlar
 
 ## Retention
 
-Günlük (`Retention:RunAtUtc`) ve elle çalışır. Tenant'ın `RetentionDays` değerinden eski 1:1 mesajları, grup mesajlarını ve offline kuyruğu siler; süresi dolan ekleri işaretler. CDN silme `ICdnClient` arkasındadır ve henüz yapılandırılmadı (ekler `ExpiredAt` ile işaretlenir, silinmez).
+Günlük (`Retention:RunAtUtc`) ve elle çalışır. Tenant'ın `RetentionDays` değerinden eski 1:1 mesajları, grup mesajlarını ve offline kuyruğu siler; süresi dolan ekleri işaretleyip depodan siler. Birebir konuşmayı iki taraf da silince de ekler silinir.
+
+Depodan silme varsayılan olarak **kapalıdır** (ekler yalnız işaretlenir). Açmak için `.env` içinde: `CDN_STORAGE_CONNECTION` (depolama bağlantı dizesi; repoya yazılmaz), `CDN_FILES_CONTAINER`, `CDN_IMAGES_CONTAINER`, gerekiyorsa `CDN_IMAGE_BLOB_NAMES` (örn. `{path},xs/{path},xl/{path}`) ve `CDN_STORAGE_MODE`. Önce `dryrun` ile çalıştırın: API günlüğünde "would be deleted / not found" satırları konteyner ve blob adlarını doğrular; sonra `delete`. Yalnız `{tenant}/OperationalData/Chat/` altındaki yollar silinir. CDN önbelleği temizlenmez.
 
 ## Push bildirimi
 

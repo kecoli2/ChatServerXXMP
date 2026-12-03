@@ -54,7 +54,9 @@ builder.Services.AddHttpClient<EjabberdClient>((sp, c) =>
 builder.Services.AddSingleton<XmppTokenService>();
 builder.Services.AddScoped<CallerResolver>();
 builder.Services.Configure<RetentionOptions>(builder.Configuration.GetSection("Retention"));
-builder.Services.AddSingleton<ICdnClient, NotConfiguredCdnClient>();
+builder.Services.Configure<CdnStorageOptions>(builder.Configuration.GetSection("CdnStorage"));
+builder.Services.AddSingleton<ICdnClient, BlobCdnClient>();
+builder.Services.AddScoped<AttachmentCleaner>();
 builder.Services.AddScoped<RetentionRunner>();
 builder.Services.AddHostedService<RetentionBackgroundService>();
 builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push"));

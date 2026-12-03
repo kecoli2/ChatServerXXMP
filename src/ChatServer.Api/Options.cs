@@ -63,6 +63,26 @@ public sealed class RetentionOptions
     public int CdnBatchSize { get; set; } = 200;
 }
 
+public sealed class CdnStorageOptions
+{
+    public string Mode { get; set; } = "off";
+    public string ConnectionString { get; set; } = "";
+    public string FilesContainer { get; set; } = "";
+    public string ImagesContainer { get; set; } = "";
+    public string ImageBlobNames { get; set; } = "{path}";
+
+    public bool IsDryRun => string.Equals(Mode, "dryrun", StringComparison.OrdinalIgnoreCase);
+    public bool IsOff => !IsDryRun && !string.Equals(Mode, "delete", StringComparison.OrdinalIgnoreCase);
+
+    public IEnumerable<string> BlobNames(string path, bool image)
+    {
+        if (!image) return [path];
+        var templates = ImageBlobNames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => t.Contains("{path}")).ToArray();
+        return (templates.Length == 0 ? ["{path}"] : templates).Select(t => t.Replace("{path}", path)).Distinct();
+    }
+}
+
 public sealed class PushComponentOptions
 {
     public bool Enabled { get; set; } = true;

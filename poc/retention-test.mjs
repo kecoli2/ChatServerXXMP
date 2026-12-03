@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 
 const env = Object.fromEntries(fs.readFileSync(new URL("../.env", import.meta.url), "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
-const API = "http://localhost:5290";
+const API = process.env.API_URL ?? "http://localhost:5290";
 import { requireFakeRepzone } from "./guard.mjs";
 await requireFakeRepzone(API);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -57,13 +57,13 @@ const spoolRows = [["t7u2", 20, "t7u2-20d"], ["t7u2", 1, "t7u2-1d"], ["t8u9", 20
 for (const [user, days, tag] of spoolRows)
   sql("ChatDb", `INSERT INTO spool (username, server_host, xml, created_at) VALUES ('${user}', 'localhost', '<message>ret-test-${tag}</message>', now() - interval '${days} days')`);
 
-const aOld = await call("POST", "/chat/attachments", { tok: token(T, 1), body: { path: "/cdn/ret-test/old.jpg", conversationType: "direct", conversationId: "2" } });
-const aNew = await call("POST", "/chat/attachments", { tok: token(T, 1), body: { path: "/cdn/ret-test/new.jpg", conversationType: "direct", conversationId: "2" } });
+const aOld = await call("POST", "/chat/attachments", { tok: token(T, 1), body: { path: "7/OperationalData/Chat/ret-test-old.jpg", conversationType: "direct", conversationId: "2" } });
+const aNew = await call("POST", "/chat/attachments", { tok: token(T, 1), body: { path: "7/OperationalData/Chat/ret-test-new.jpg", conversationType: "direct", conversationId: "2" } });
 sql("ChatApi", `UPDATE chat.Attachments SET CreatedAt = DATEADD(day, -20, SYSUTCDATETIME()) WHERE Id = '${aOld.json.id}'`);
 
 const archiveTags = () => sql("ChatDb", "SELECT REPLACE(origin_id,'ret-test-','') FROM archive WHERE origin_id LIKE 'ret-test-%'");
 const spoolTags = () => sql("ChatDb", "SELECT REPLACE(REPLACE(REPLACE(xml,'<message>ret-test-',''),'</message>',''),' ','') FROM spool WHERE xml LIKE '%ret-test-%'");
-const attState = () => sql("ChatApi", `SELECT Path, CASE WHEN ExpiredAt IS NULL THEN 'null' ELSE 'set' END, CASE WHEN DeletedAt IS NULL THEN 'null' ELSE 'set' END FROM chat.Attachments WHERE Path LIKE '/cdn/ret-test/%' ORDER BY Path`);
+const attState = () => sql("ChatApi", `SELECT Path, CASE WHEN ExpiredAt IS NULL THEN 'null' ELSE 'set' END, CASE WHEN DeletedAt IS NULL THEN 'null' ELSE 'set' END FROM chat.Attachments WHERE Path LIKE '7/OperationalData/Chat/ret-test-%' ORDER BY Path`);
 const tenantRep = (rep, id) => rep.tenants.find(t => t.tenantId === id);
 const allArchive = archiveRows.map(r => r[2]);
 const allSpool = spoolRows.map(r => r[2]);
@@ -99,7 +99,7 @@ check("tenantId filtresi: tenant 8 verisi dokunulmadi", archiveTags().includes("
 await call("PUT", `/admin/tenants/${T}`, { admin: true, body: { name: "Demo", retentionDays: 14 } });
 await call("DELETE", `/chat/groups/${g.json.id}`, { tok: token(T, 1) });
 sql("ChatDb", "DELETE FROM archive WHERE origin_id LIKE 'ret-test-%'; DELETE FROM spool WHERE xml LIKE '%ret-test-%'");
-sql("ChatApi", "DELETE FROM chat.Attachments WHERE Path LIKE '/cdn/ret-test/%'");
+sql("ChatApi", "DELETE FROM chat.Attachments WHERE Path LIKE '7/OperationalData/Chat/ret-test-%'");
 
 const failed = results.filter(r => !r).length;
 console.log(`\nSonuc: ${results.length - failed}/${results.length} gecti`);

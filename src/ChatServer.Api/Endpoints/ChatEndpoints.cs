@@ -68,8 +68,8 @@ public static class ChatEndpoints
         if (c.Error is not null) return c.Error;
         var me = c.User!;
 
-        var path = req.Path?.Trim() ?? "";
-        if (path.Length is 0 or > 1024)
+        var path = ChatAttachmentPaths.Normalize(req.Path);
+        if (!ChatAttachmentPaths.IsOwnedByTenant(me.TenantId, path))
             return Results.BadRequest(new { error = "invalid_path" });
         if (req.SizeBytes is < 0)
             return Results.BadRequest(new { error = "invalid_size" });

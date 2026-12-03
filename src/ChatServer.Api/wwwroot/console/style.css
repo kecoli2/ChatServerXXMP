@@ -74,6 +74,13 @@ main { display: flex; min-width: 0; min-height: 0; }
 .avatar.sm { width: 20px; height: 20px; font-size: 9px; margin-right: 6px; vertical-align: middle; }
 .msg.retracted { font-style: italic; color: var(--muted); }
 .msg .fwd { font-size: 11px; font-style: italic; color: var(--muted); }
+.msg .att { margin: 2px 0 4px; }
+.msg .att-img { display: block; max-width: 240px; max-height: 240px; border-radius: 8px; }
+.msg .att-video { display: block; max-width: 280px; max-height: 240px; border-radius: 8px; background: #000; }
+.msg audio { display: block; max-width: 260px; }
+.msg .att-info, .msg .att-doc { font-size: 12px; }
+.msg .att-doc a { display: inline-block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); text-decoration: none; }
+.msg .broken { font-size: 12px; color: var(--danger); }
 .msg .quote { border-left: 3px solid var(--accent); padding-left: 6px; margin: 2px 0 4px; font-size: 12px; color: var(--muted); }
 .msg .reacts, .msg .picker { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .msg .react { padding: 0 7px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); font-size: 13px; }

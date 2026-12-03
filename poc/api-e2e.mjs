@@ -7,7 +7,7 @@ const API = process.env.API_URL ?? "http://localhost:5290";
 import { requireFakeRepzone } from "./guard.mjs";
 await requireFakeRepzone(API);
 const ADMIN = env.DEV_ADMIN_KEY;
-const DEV_KEY = env.DEV_REPZONE_SIGNING_KEY;
+const DEV_KEY = env.FAKE_REPZONE_SIGNING_KEY ?? env.DEV_REPZONE_SIGNING_KEY;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -99,7 +99,7 @@ check("Grup olustur (u1 + u2)", g.status === 201 && g.json?.memberCount === 2, `
 const gid = g.json?.id, room = g.json?.roomJid;
 check("u2 gruplarinda gorur", (await call("GET", "/chat/groups", { token: tok(T, 2) })).json?.some(x => x.id === gid));
 check("u3 henuz grubu goremez (404)", (await call("GET", `/chat/groups/${gid}`, { token: tok(T, 3) })).status === 404);
-check("Uye olmayan ek kaydi yapamaz (403)", (await call("POST", "/chat/attachments", { token: tok(T, 3), body: { path: "/cdn/a.jpg", conversationType: "group", conversationId: gid } })).status === 403);
+check("Uye olmayan ek kaydi yapamaz (403)", (await call("POST", "/chat/attachments", { token: tok(T, 3), body: { path: "7/OperationalData/Chat/e2e-uye-degil.jpg", conversationType: "group", conversationId: gid } })).status === 403);
 
 check("u1 odaya girer", await joinRoom(x1, room, "ayse"));
 check("u2 odaya girer", await joinRoom(x2, room, "mehmet"));
@@ -115,10 +115,10 @@ await x1.send(xml("message", { type: "groupchat", to: room, id: crypto.randomUUI
 await sleep(1200);
 check("Grup mesaji u2 ve u3'e ulasti", [x2, x3].every(c => c.stanzas.some(s => s.is("message") && s.attrs.type === "groupchat" && s.getChildText("body") === gm)));
 
-const at = await call("POST", "/chat/attachments", { token: tok(T, 1), body: { path: "/cdn/chat/foto1.jpg", conversationType: "group", conversationId: gid, sizeBytes: 12345 } });
+const at = await call("POST", "/chat/attachments", { token: tok(T, 1), body: { path: "7/OperationalData/Chat/e2e-grup-foto1.jpg", conversationType: "group", conversationId: gid, sizeBytes: 12345 } });
 check("Grup eki kaydedildi (201)", at.status === 201);
-check("Kisi listesinde olmayana direct ek 403", (await call("POST", "/chat/attachments", { token: tok(T, 2), body: { path: "/cdn/x.jpg", conversationType: "direct", conversationId: "3" } })).status === 403);
-check("Direct ek kaydi (u1 -> u2)", (await call("POST", "/chat/attachments", { token: tok(T, 1), body: { path: "/cdn/y.jpg", conversationType: "direct", conversationId: "2" } })).status === 201);
+check("Kisi listesinde olmayana direct ek 403", (await call("POST", "/chat/attachments", { token: tok(T, 2), body: { path: "7/OperationalData/Chat/e2e-kisi-degil.jpg", conversationType: "direct", conversationId: "3" } })).status === 403);
+check("Direct ek kaydi (u1 -> u2)", (await call("POST", "/chat/attachments", { token: tok(T, 1), body: { path: "7/OperationalData/Chat/e2e-direct-ek.jpg", conversationType: "direct", conversationId: "2" } })).status === 201);
 
 check("Owner gruptan ayrilamaz (409)", (await call("DELETE", `/chat/groups/${gid}/members/1`, { token: tok(T, 1) })).status === 409);
 check("Uye baskasini cikaramaz (403)", (await call("DELETE", `/chat/groups/${gid}/members/3`, { token: tok(T, 2) })).status === 403);

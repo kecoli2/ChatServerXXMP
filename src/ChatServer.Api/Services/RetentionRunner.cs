@@ -9,14 +9,12 @@ public sealed record TenantRetentionReport(
     int TenantId, int RetentionDays, DateTime CutoffUtc,
     int UserMessages, int GroupMessages, int OfflineMessages, int AttachmentsExpired);
 
-public sealed record CdnReport(int Deleted, int Failed, int Pending, bool Configured);
-
 public sealed record RetentionReport(
     bool DryRun, bool Skipped, string? SkipReason, DateTime StartedAt, DateTime FinishedAt,
     List<TenantRetentionReport> Tenants, CdnReport? Cdn);
 
 public sealed class RetentionRunner(
-    ChatDbContext db, IConfiguration config, ICdnClient cdn,
+    ChatDbContext db, IConfiguration config, AttachmentCleaner cleaner,
     IOptions<RetentionOptions> retention, IOptions<ChatOptions> chat, ILogger<RetentionRunner> log)
 {
     private const string LockName = "chatserver-retention";
@@ -46,7 +44,7 @@ public sealed class RetentionRunner(
                 reports.Add(await RunTenantAsync(conn, t, started, dryRun, ct));
             }
 
-            var cdnReport = dryRun ? null : await ProcessCdnAsync(started, ct);
+            var cdnReport = dryRun ? null : await cleaner.ProcessAsync(null, ct, onlyTenantId);
             return new RetentionReport(dryRun, false, null, started, DateTime.UtcNow, reports, cdnReport);
         }
         finally
@@ -127,42 +125,6 @@ public sealed class RetentionRunner(
             total += affected;
             if (affected < batch) return total;
         }
-    }
-
-    private async Task<CdnReport> ProcessCdnAsync(DateTime now, CancellationToken ct)
-    {
-        var o = retention.Value;
-        var items = await db.Attachments
-            .Where(a => a.ExpiredAt != null && a.DeletedAt == null && a.DeleteAttempts < o.CdnMaxAttempts)
-            .OrderBy(a => a.ExpiredAt).Take(o.CdnBatchSize).ToListAsync(ct);
-
-        int deleted = 0, failed = 0;
-        var configured = true;
-        foreach (var a in items)
-        {
-            var (result, error) = await cdn.DeleteAsync(a.Path, ct);
-            if (result == CdnDeleteResult.NotConfigured)
-            {
-                configured = false;
-                break;
-            }
-            if (result == CdnDeleteResult.Deleted)
-            {
-                a.DeletedAt = now;
-                a.LastError = null;
-                deleted++;
-            }
-            else
-            {
-                a.DeleteAttempts++;
-                a.LastError = error is { Length: > 500 } ? error[..500] : error;
-                failed++;
-            }
-        }
-        await db.SaveChangesAsync(ct);
-
-        var pending = await db.Attachments.CountAsync(a => a.ExpiredAt != null && a.DeletedAt == null, ct);
-        return new CdnReport(deleted, failed, pending, configured);
     }
 
     private static async Task<bool> TryLockAsync(NpgsqlConnection conn, CancellationToken ct)

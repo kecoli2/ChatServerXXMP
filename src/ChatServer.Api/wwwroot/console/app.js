@@ -23,6 +23,11 @@
   const GROUP_POLL = 30000;
   const STORE = 'chatconsole.accounts';
   const CDN_IMAGES = 'https://cdn.repzone.com/images/';
+  const CDN_FILES = 'https://pikachuprodstore.blob.core.windows.net/files/';
+  const NS_OOB = 'jabber:x:oob';
+  const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'];
+  const VIDEO_EXT = ['mp4', 'mov', '3gp'];
+  const AUDIO_EXT = ['m4a', 'aac', 'mp3', 'ogg'];
   const AVATAR_COLORS = ['#5b6ee1', '#0f9d8a', '#d9822b', '#c0507a', '#7a58c1', '#2f855a', '#b7791f', '#3182ce'];
   const brokenImages = new Set();
 
@@ -425,7 +430,52 @@
     return true;
   }
 
-  const extrasOf = (msg) => ({ markable: !!msg.getChild('markable', NS_MARKERS), replyTo: msg.getChild('reply', NS_REPLY)?.attrs.id || null, forwarded: !!msg.getChild('forward-mark', NS_FORWARD) });
+  const extrasOf = (msg) => ({ markable: !!msg.getChild('markable', NS_MARKERS), replyTo: msg.getChild('reply', NS_REPLY)?.attrs.id || null, forwarded: !!msg.getChild('forward-mark', NS_FORWARD), media: mediaOf(msg) });
+
+  const extensionOf = (path) => (path.split('.').pop() || '').toLowerCase();
+
+  function mediaOf(msg) {
+    const media = msg.getChild('media', NS_FORWARD);
+    if (media?.attrs.path) {
+      const { kind, path, name, mime, size, duration, thumb, fallback } = media.attrs;
+      return { kind, path, name, mime, size: Number(size) || 0, duration: Number(duration) || 0, thumb, fallback: fallback === 'true' };
+    }
+    const url = msg.getChild('x', NS_OOB)?.getChildText('url')?.trim();
+    if (!url) return null;
+    const ext = extensionOf(url);
+    const kind = IMAGE_EXT.includes(ext) ? 'image' : VIDEO_EXT.includes(ext) ? 'video' : AUDIO_EXT.includes(ext) ? 'audio' : 'document';
+    return { kind, path: url, name: url.split('/').pop(), size: 0, duration: 0, fallback: msg.getChildText('body')?.trim() === url };
+  }
+
+  function mediaUrl(acc, path, base) {
+    const clean = String(path || '').replace(/^\/+/, '');
+    if (!clean.startsWith(`${acc.tenantId}/`) || clean.includes('..') || !/^[A-Za-z0-9_\-./]+$/.test(clean)) return null;
+    return base + clean.split('/').map(encodeURIComponent).join('/');
+  }
+
+  const fileSize = (bytes) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes ? `${Math.max(1, Math.round(bytes / 1024))} KB` : '';
+  const clock = (seconds) => seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+
+  function attachmentNode(acc, media) {
+    const image = media.kind === 'image';
+    const full = mediaUrl(acc, media.path, image ? CDN_IMAGES + 'xl/' : CDN_FILES);
+    if (!full) return el('div', { class: 'att broken' }, 'Geçersiz ek yolu');
+    const details = [media.name, fileSize(media.size), clock(media.duration)].filter(Boolean).join(' · ');
+    const link = (...kids) => el('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, ...kids);
+    const missing = (node) => node.addEventListener('error', () => node.replaceWith(el('span', { class: 'att broken' }, `Dosya açılamadı: ${media.name || media.path}`)));
+    if (image) {
+      const img = el('img', { class: 'att-img', src: mediaUrl(acc, media.path, CDN_IMAGES + 'xs/'), alt: media.name || 'resim', referrerpolicy: 'no-referrer' });
+      missing(img);
+      return el('div', { class: 'att' }, link(img));
+    }
+    if (media.kind === 'video') {
+      const poster = media.thumb && mediaUrl(acc, media.thumb, CDN_IMAGES + 'xs/');
+      return el('div', { class: 'att' }, el('video', { class: 'att-video', controls: true, preload: 'none', poster: poster || null, src: full }), el('div', { class: 'att-info' }, link(details || 'video')));
+    }
+    if (media.kind === 'audio')
+      return el('div', { class: 'att' }, el('audio', { controls: true, preload: 'none', src: full }), el('div', { class: 'att-info' }, link(details || 'ses')));
+    return el('div', { class: 'att att-doc' }, link('📄 ' + (details || 'belge')));
+  }
 
   function chatMessage(acc, msg, extra) {
     const bare = (msg.attrs.from || '').split('/')[0];
@@ -794,7 +844,8 @@
         conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || '?', acc.photos[m.who], acc.tenantId, { small: true }), senderName(acc, m.who)) : null,
         m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
         m.replyTo && !gone ? el('div', { class: 'quote' }, quoteText(acc, conv, m.replyTo)) : null,
-        gone ? RETRACTED_TEXT : m.body,
+        m.media && !gone ? attachmentNode(acc, m.media) : null,
+        gone ? RETRACTED_TEXT : m.media?.fallback ? null : m.body,
         usable ? reactionRow(acc, conv, m) : null,
         usable && conv.reactingTo === m.id ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null,
         el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,

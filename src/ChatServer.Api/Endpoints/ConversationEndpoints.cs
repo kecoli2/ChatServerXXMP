@@ -52,7 +52,7 @@ public static class ConversationEndpoints
 
     private static async Task<IResult> ClearDirect(
         int userId, HttpContext http, CallerResolver caller, ChatDbContext db,
-        EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
+        EjabberdClient ejabberd, AttachmentCleaner cleaner, ILoggerFactory logs, IOptions<ChatOptions> opt, CancellationToken ct)
     {
         var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
@@ -64,7 +64,17 @@ public static class ConversationEndpoints
             .FirstOrDefaultAsync(u => u.TenantId == me.TenantId && u.UserId == userId, ct);
         if (peer is null) return Results.NotFound();
 
-        return await ClearAsync(me, Direct, userId.ToString(), $"{peer.JidLocal}@{o.XmppDomain}", db, ejabberd, o, ct);
+        var result = await ClearAsync(me, Direct, userId.ToString(), $"{peer.JidLocal}@{o.XmppDomain}", db, ejabberd, o, ct);
+        try
+        {
+            var released = await cleaner.ExpireIfBothClearedAsync(me.TenantId, me.UserId, userId, ct);
+            if (released.Count > 0) await cleaner.ProcessAsync(released, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logs.CreateLogger(nameof(ConversationEndpoints)).LogError(ex, "attachment cleanup failed");
+        }
+        return result;
     }
 
     private static async Task<IResult> ClearGroup(

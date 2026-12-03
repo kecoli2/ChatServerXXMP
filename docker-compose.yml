@@ -65,6 +65,11 @@ services:
       RepzoneAuth__Audience: ${REPZONE_AUDIENCE:-http://localhost:5001}
       RepzoneApi__BaseUrl: ${REPZONE_API_BASE_URL:-}
       RepzoneApi__AutoProvision: ${REPZONE_API_AUTOPROVISION:-false}
+      CdnStorage__Mode: ${CDN_STORAGE_MODE:-off}
+      CdnStorage__ConnectionString: ${CDN_STORAGE_CONNECTION:-}
+      CdnStorage__FilesContainer: ${CDN_FILES_CONTAINER:-}
+      CdnStorage__ImagesContainer: ${CDN_IMAGES_CONTAINER:-}
+      CdnStorage__ImageBlobNames: ${CDN_IMAGE_BLOB_NAMES:-{path}}
       Chat__XmppHost: ${CHAT_PUBLIC_HOST:-localhost}
       Chat__WebSocketUrl: ws://${CHAT_PUBLIC_HOST:-localhost}:5280/ws
       Admin__ApiKey: ${DEV_ADMIN_KEY}
