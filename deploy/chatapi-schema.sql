@@ -303,3 +303,32 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090821_ConversationClears'
+)
+BEGIN
+    CREATE TABLE [chat].[ConversationClears] (
+        [TenantId] int NOT NULL,
+        [UserId] int NOT NULL,
+        [ConversationType] nvarchar(16) NOT NULL,
+        [ConversationId] nvarchar(64) NOT NULL,
+        [ClearedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_ConversationClears] PRIMARY KEY ([TenantId], [UserId], [ConversationType], [ConversationId]),
+        CONSTRAINT [FK_ConversationClears_Users_TenantId_UserId] FOREIGN KEY ([TenantId], [UserId]) REFERENCES [chat].[Users] ([TenantId], [UserId])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090821_ConversationClears'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261203090821_ConversationClears', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

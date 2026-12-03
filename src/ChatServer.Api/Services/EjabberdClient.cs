@@ -42,6 +42,13 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
             await RegisterAsync(user, host, ct);
     }
 
+    public async Task RemoveArchiveWithPeerAsync(string user, string host, string peer, CancellationToken ct = default)
+    {
+        var r = await PostAsync("remove_mam_for_user_with_peer", new { user, host, with = peer }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"remove_mam_for_user_with_peer failed: {(int)r.Status} {r.Body}");
+    }
+
     public Task CreateRoomAsync(string room, string mucService, string host, string title, CancellationToken ct = default) =>
         RescodeAsync("create_room_with_opts", new
         {

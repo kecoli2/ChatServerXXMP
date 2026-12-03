@@ -70,6 +70,15 @@ public class Attachment
     public string? LastError { get; set; }
 }
 
+public class ConversationClear
+{
+    public int TenantId { get; set; }
+    public int UserId { get; set; }
+    public string ConversationType { get; set; } = "";
+    public string ConversationId { get; set; } = "";
+    public DateTime ClearedAt { get; set; }
+}
+
 public class Device
 {
     public Guid Id { get; set; }

@@ -51,6 +51,7 @@ main { display: flex; min-width: 0; min-height: 0; }
 .pane .head .muted { min-width: 0; flex-shrink: 20; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tabs button .badge { margin-left: 6px; }
 .chip .avatar.sm { margin-left: -6px; }
+.pane .head .clear { flex: none; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .msg { flex: none; max-width: 70%; padding: 7px 11px; border-radius: 12px; background: var(--in); align-self: flex-start; word-break: break-word; white-space: pre-wrap; }
 .msg.out { background: var(--out); align-self: flex-end; }

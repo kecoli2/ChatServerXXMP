@@ -119,7 +119,7 @@
       id: `${tenantId}:${userId}`, userId: Number(userId), tenantId, email: email || '', label, token,
       session: null, xmpp: null, status: 'offline', myBare: '', myLocal: '',
       myShow: 'available', myStatus: '', presence: {}, photo: c.PhotoPath || '',
-      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {}, photos: {},
+      contacts: [], groups: [], groupDetail: {}, convs: {}, names: {}, photos: {}, cleared: {},
       activeChat: null, activeGroup: null, creatingGroup: false, log: [], refreshTimer: null,
     };
   }
@@ -181,6 +181,10 @@
       toast(`${acc.label}: oturum alınamadı (${e.message})`, true);
       return;
     }
+    try {
+      const cleared = await api(acc, 'GET', '/chat/conversations/cleared');
+      for (const x of cleared) acc.cleared[x.jid] = Date.parse(x.clearedAt);
+    } catch (e) { log(acc, 'err', 'silinen sohbetler alınamadı: ' + e.message); }
     acc.myBare = acc.session.jid;
     acc.myLocal = acc.session.jid.split('@')[0];
     acc.names[acc.myLocal] = acc.label;
@@ -487,6 +491,7 @@
   }
 
   function pushMsg(acc, conv, m) {
+    if ((m.hist || m.stamped) && m.ts <= (acc.cleared[conv.jid] || 0)) return false;
     if (m.keys.some(k => conv.seen.has(k))) return false;
     m.keys.forEach(k => conv.seen.add(k));
     conv.msgs.push(m);
@@ -540,9 +545,9 @@
     const ts = delay ? Date.parse(delay.attrs.stamp) : Date.now();
     if (msg.attrs.type === 'groupchat') {
       ensureGroupKnown(acc, bare);
-      pushMsg(acc, groupConv(acc, bare), groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope }));
+      pushMsg(acc, groupConv(acc, bare), groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope, stamped: !!delay }));
     } else {
-      const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer) });
+      const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer), stamped: !!delay });
       if (!m.out && m.id && msg.getChild('request', NS_RECEIPTS)) sendMark(acc, peer, 'received', NS_RECEIPTS, m.id);
       pushMsg(acc, chatConv(acc, peer), m);
     }
@@ -567,10 +572,11 @@
     return acc.groups.find(g => g.roomJid === roomJid)?.name || roomJid;
   }
 
-  async function mamQuery(acc, { to, withJid, max = 50 }) {
+  async function mamQuery(acc, { to, withJid, start, max = 50 }) {
     const queryid = uid();
     const fields = [xml('field', { var: 'FORM_TYPE', type: 'hidden' }, xml('value', {}, NS_MAM))];
     if (withJid) fields.push(xml('field', { var: 'with' }, xml('value', {}, withJid)));
+    if (start) fields.push(xml('field', { var: 'start' }, xml('value', {}, new Date(start).toISOString())));
     const iq = xml('iq', { type: 'set', ...(to ? { to } : {}) },
       xml('query', { xmlns: NS_MAM, queryid },
         xml('x', { xmlns: 'jabber:x:data', type: 'submit' }, ...fields),
@@ -596,7 +602,7 @@
     if (conv.loaded || !acc.xmpp || acc.status !== 'online') return;
     conv.loaded = true;
     try {
-      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid } : { withJid: conv.jid, max: 200 });
+      const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid, start: acc.cleared[conv.jid] } : { withJid: conv.jid, max: 200 });
       for (const it of items) addArchived(acc, it, conv);
       updateMessages(acc);
       markRead(acc, conv);
@@ -663,6 +669,37 @@
     if (stick) box.scrollTop = box.scrollHeight;
   }
 
+  async function clearConversation(acc, conv) {
+    const group = conv.type === 'group';
+    const target = group ? acc.groups.find(g => g.roomJid === conv.jid)?.id : acc.contacts.find(c => c.jid === conv.jid)?.userId;
+    if (target == null) return;
+    try {
+      const r = await api(acc, 'DELETE', `/chat/conversations/${group ? 'group' : 'direct'}/${target}`);
+      acc.cleared[conv.jid] = Date.parse(r.clearedAt);
+    } catch (e) { toast(`Sohbet silinemedi: ${e.message}`, true); return; }
+    Object.assign(conv, { msgs: [], unread: 0, draft: '', readSent: null });
+    if (group) acc.activeGroup = null; else acc.activeChat = null;
+    render();
+    toast('Sohbet sizden silindi');
+  }
+
+  function clearButton(acc, conv) {
+    const label = 'Sohbeti sil';
+    const button = el('button', { class: 'danger clear', title: 'Yalnız sizden silinir' }, label);
+    let armed = 0;
+    button.addEventListener('click', () => {
+      clearTimeout(armed);
+      if (button.textContent === label) {
+        button.textContent = 'Emin misiniz?';
+        armed = setTimeout(() => { button.textContent = label; }, 4000);
+        return;
+      }
+      button.disabled = true;
+      clearConversation(acc, conv).finally(() => { button.disabled = false; button.textContent = label; });
+    });
+    return button;
+  }
+
   function buildPane(acc, conv, extra) {
     const input = el('textarea', { rows: 2, maxlength: MAX_LEN, placeholder: 'Mesaj yazın (Enter: gönder, Shift+Enter: yeni satır)' });
     input.value = conv.draft || '';
@@ -675,7 +712,8 @@
         avatar(conv.title, conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : null, acc.tenantId),
         el('div', { class: 't' }, conv.title),
         conv.type === 'chat' ? el('span', { class: 'muted' + (conv.typing ? ' typing' : ''), id: 'peerState' }, peerLabel(acc, conv)) : null,
-        el('span', { class: 'muted' }, conv.jid)),
+        el('span', { class: 'muted' }, conv.jid),
+        clearButton(acc, conv)),
       extra || null,
       el('div', { class: 'messages', id: 'msgs' }),
       el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));

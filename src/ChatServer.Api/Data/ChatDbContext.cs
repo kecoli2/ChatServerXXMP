@@ -11,6 +11,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Device> Devices => Set<Device>();
+    public DbSet<ConversationClear> ConversationClears => Set<ConversationClear>();
 
     public const string SchemaName = "chat";
 
@@ -78,6 +79,15 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasIndex(x => new { x.ExpiredAt, x.DeletedAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<ConversationClear>(e =>
+        {
+            e.ToTable("ConversationClears");
+            e.HasKey(x => new { x.TenantId, x.UserId, x.ConversationType, x.ConversationId });
+            e.Property(x => x.ConversationType).HasMaxLength(16);
+            e.Property(x => x.ConversationId).HasMaxLength(64);
+            e.HasOne<ChatUser>().WithMany().HasForeignKey(x => new { x.TenantId, x.UserId }).OnDelete(DeleteBehavior.NoAction);
         });
 
         b.Entity<Device>(e =>

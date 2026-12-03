@@ -59,6 +59,23 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 | `DELETE /chat/groups/{id}/members/{userId}` | Üyeyi çıkarır (sahip) veya kendini çıkarır (`userId` = kendi kimliği). Sahip ayrılamaz (409) |
 | `DELETE /chat/groups/{id}` | Grubu siler (yalnızca sahip) |
 
+### Konuşmayı silme (yalnız silende)
+
+| İstek | Anlamı |
+|---|---|
+| `DELETE /chat/conversations/direct/{userId}` | Birebir konuşmayı yalnız çağırandan siler. 200: `{ conversationType: "direct", conversationId, jid, clearedAt }` |
+| `DELETE /chat/conversations/group/{groupId}` | Grup konuşmasını yalnız çağırandan siler (üyelik sürer). Üye değilse 404 |
+| `GET /chat/conversations/cleared` | Çağıranın sildiği konuşmalar, aynı alanlarla |
+
+İstemci kuralları:
+
+- `GET /chat/conversations/cleared` yanıtını **XMPP'ye bağlanmadan önce** alın; `jid` → `clearedAt` (UTC) olarak saklayın. Başka cihazda yapılan silme de buradan öğrenilir.
+- O konuşmanın yerel deposunda `clearedAt` ve öncesi ne varsa silin.
+- Sunucu zaman damgası taşıyan (arşiv veya `<delay>`) ve `clearedAt`'ten eski olan her mesajı atın: silmeden önce çevrimdışı kuyruğa düşen mesaj bağlanınca yine gelir (ölçüldü). Damgasız canlı mesajı atmayın.
+- Birebir konuşmada sunucu çağıranın arşivini temizler; karşı tarafınki durur.
+- **Grupta oda arşivi ortaktır, silinmez.** Oda geçmişini sorgularken MAM `start` alanına `clearedAt` verin.
+- Silme geri alınamaz. CDN'deki görseller silinmez (karşı taraf görmeye devam eder).
+
 ### Ekler
 
 Görsel mesajı için dosya mevcut CDN'e yüklenir, mesajda yalnızca yol taşınır. Yol Chat API'ye kaydedilir (tenant retention süresi dolunca silinebilmesi için):

@@ -9,6 +9,7 @@ public record AttachmentResponse(Guid Id);
 
 public record CreateGroupRequest(string Name, List<int>? MemberUserIds);
 public record AddMembersRequest(List<int>? UserIds);
+public record ClearedConversationDto(string ConversationType, string ConversationId, string Jid, DateTime ClearedAt);
 public record GroupSummary(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, int MemberCount);
 public record GroupMemberDto(int UserId, string Jid, string DisplayName, bool IsOwner);
 public record GroupDetail(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, List<GroupMemberDto> Members);

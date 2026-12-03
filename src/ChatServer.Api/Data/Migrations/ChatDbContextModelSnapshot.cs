@@ -187,6 +187,30 @@ namespace ChatServer.Api.Data.Migrations
                     b.ToTable("ContactRules", "chat");
                 });
 
+            modelBuilder.Entity("ChatServer.Api.Data.ConversationClear", b =>
+                {
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConversationType")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("ConversationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("ClearedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("TenantId", "UserId", "ConversationType", "ConversationId");
+
+                    b.ToTable("ConversationClears", "chat");
+                });
+
             modelBuilder.Entity("ChatServer.Api.Data.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -327,6 +351,15 @@ namespace ChatServer.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ChatServer.Api.Data.ChatUser", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ChatServer.Api.Data.ConversationClear", b =>
+                {
                     b.HasOne("ChatServer.Api.Data.ChatUser", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "UserId")
