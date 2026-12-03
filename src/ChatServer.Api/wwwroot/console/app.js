@@ -16,6 +16,7 @@
   const SHOWS = { available: 'Çevrimiçi', chat: 'Sohbete açık', away: 'Uzakta', xa: 'Uzun süre uzakta', dnd: 'Rahatsız etmeyin', offline: 'Çevrimdışı' };
   const STATES = { sent: '✓ gönderildi', delivered: '✓✓ teslim edildi', read: '✓✓ okundu' };
   const MAX_LEN = 2000;
+  const GROUP_POLL = 30000;
   const STORE = 'chatconsole.accounts';
   const CDN_IMAGES = 'https://cdn.repzone.com/images/';
   const AVATAR_COLORS = ['#5b6ee1', '#0f9d8a', '#d9822b', '#c0507a', '#7a58c1', '#2f855a', '#b7791f', '#3182ce'];
@@ -87,14 +88,14 @@
     if (acc.id === state.activeId && state.tab === 'log') renderLog(acc);
   }
 
-  async function api(acc, method, path, body) {
+  async function api(acc, method, path, body, quiet = false) {
     const headers = { 'Content-Type': 'application/json' };
     if (acc) headers.Authorization = 'Bearer ' + acc.token;
     const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch { }
-    if (acc) log(acc, res.ok ? 'api' : 'err', `${method} ${path} -> ${res.status}${json && json.error ? ' ' + json.error : ''}`);
+    if (acc && !(quiet && res.ok)) log(acc, res.ok ? 'api' : 'err', `${method} ${path} -> ${res.status}${json && json.error ? ' ' + json.error : ''}`);
     if (!res.ok) {
       const err = new Error((json && (json.error || json.title)) || `HTTP ${res.status}`);
       err.status = res.status;
@@ -159,11 +160,14 @@
     const acc = state.accounts.find(a => a.id === id);
     if (!acc) return;
     clearInterval(acc.refreshTimer);
+    clearInterval(acc.groupTimer);
     if (acc.xmpp) { try { await acc.xmpp.stop(); } catch { } }
     state.accounts = state.accounts.filter(a => a.id !== id);
     if (state.activeId === id) state.activeId = state.accounts[0]?.id ?? null;
     saveAccounts();
-    if (redraw) render();
+    if (!redraw) return;
+    render();
+    if (active()) refreshGroups(active());
   }
 
   async function connect(acc) {
@@ -201,6 +205,8 @@
     c.on('stanza', st => onStanza(acc, st));
     clearInterval(acc.refreshTimer);
     acc.refreshTimer = setInterval(() => connect(acc), 45 * 60 * 1000);
+    clearInterval(acc.groupTimer);
+    acc.groupTimer = setInterval(() => { if (acc.id === state.activeId && !document.hidden) refreshGroups(acc); }, GROUP_POLL);
     try { await c.start(); } catch (e) { log(acc, 'err', 'xmpp start: ' + (e.message || e)); }
   }
 
@@ -213,16 +219,48 @@
     if (acc.id === state.activeId) { renderChatList(acc); renderGroupsList(acc); }
   }
 
-  async function loadGroups(acc) {
-    acc.groups = await api(acc, 'GET', '/chat/groups');
-    for (const g of acc.groups) {
+  async function loadGroups(acc, quiet = false) {
+    const list = await api(acc, 'GET', '/chat/groups', undefined, quiet);
+    const known = new Map(acc.groups.map(g => [g.id, g]));
+    for (const g of list) {
+      const unchanged = known.get(g.id)?.memberCount === g.memberCount && acc.groupDetail[g.id];
+      if (quiet && unchanged && acc.activeGroup !== 'group:' + g.roomJid) continue;
       try {
-        const d = await api(acc, 'GET', `/chat/groups/${g.id}`);
+        const d = await api(acc, 'GET', `/chat/groups/${g.id}`, undefined, quiet);
         acc.groupDetail[g.id] = d;
         for (const m of d.members) acc.names[m.jid.split('@')[0]] = m.displayName;
       } catch { }
     }
-    if (acc.id === state.activeId) renderGroupsList(acc);
+    const rooms = new Set(list.map(g => g.roomJid));
+    const gone = acc.groups.filter(g => !rooms.has(g.roomJid));
+    acc.groups = list;
+    gone.forEach(g => dropGroup(acc, g));
+    refreshGroupViews(acc);
+    renderAccounts();
+  }
+
+  function refreshGroups(acc) {
+    if (acc.status === 'online') loadGroups(acc, true).catch(() => { });
+  }
+
+  function dropGroup(acc, g) {
+    const key = 'group:' + g.roomJid;
+    delete acc.convs[key];
+    delete acc.groupDetail[g.id];
+    if (acc.activeGroup !== key) return;
+    acc.activeGroup = null;
+    toast(`${acc.label}: "${g.name}" grubunda artık değilsiniz`, true);
+    if (acc.id === state.activeId && state.tab === 'groups') renderGroupsTab(acc);
+  }
+
+  function refreshGroupViews(acc) {
+    if (acc.id !== state.activeId) return;
+    renderGroupsList(acc);
+    const bar = $('#memberBar');
+    const conv = viewingConv(acc);
+    if (!bar || conv?.type !== 'group') return;
+    const next = groupExtra(acc, conv);
+    if (next && next.dataset.sig !== bar.dataset.sig) { bar.replaceWith(next); updateMessages(acc); }
   }
 
   function getConv(acc, key, init) {
@@ -311,20 +349,30 @@
     };
   }
 
+  const mucsubMessage = (st) => st.getChild('event', NS_EVENT)?.getChild('items')?.getChild('item')?.getChild('message');
+
+  const groupConv = (acc, roomJid) => getConv(acc, 'group:' + roomJid, { type: 'group', jid: roomJid, title: groupTitle(acc, roomJid) });
+
+  function groupMessage(acc, msg, extra) {
+    const res = (msg.attrs.from || '').split('/')[1] || '';
+    return { who: res, out: res === acc.myLocal, body: msg.getChildText('body'), id: msg.attrs.id, ...extra };
+  }
+
   function addArchived(acc, it, conv) {
-    if (applyRetract(acc, it.msg, it.stamp ? Date.parse(it.stamp) : Date.now()) || applyMarks(acc, it.msg)) return;
-    if (!it.msg.getChildText('body')) return;
     const ts = it.stamp ? Date.parse(it.stamp) : Date.now();
+    const inner = mucsubMessage(it.msg);
+    const msg = inner || it.msg;
+    if (!inner && (applyRetract(acc, msg, ts) || applyMarks(acc, msg))) return;
+    if (!msg.getChildText('body')) return;
     const keys = ['a:' + it.id];
-    if (it.msg.attrs.id) keys.push('m:' + it.msg.attrs.id);
-    if (conv && conv.type === 'group') {
-      const res = (it.msg.attrs.from || '').split('/')[1];
-      pushMsg(acc, conv, { who: res || '', out: res === acc.myLocal, body: it.msg.getChildText('body'), ts, keys, hist: true });
+    if (msg.attrs.id) keys.push('m:' + msg.attrs.id);
+    if (msg.attrs.type === 'groupchat') {
+      pushMsg(acc, conv || groupConv(acc, (msg.attrs.from || '').split('/')[0]), groupMessage(acc, msg, { ts, keys, hist: true }));
       return;
     }
-    if (it.msg.attrs.type !== 'chat') return;
-    const { peer, m } = chatMessage(acc, it.msg, { ts, keys, hist: true });
-    pushMsg(acc, conv || chatConv(acc, peer), m);
+    if (inner || msg.attrs.type !== 'chat') return;
+    const chat = chatMessage(acc, msg, { ts, keys, hist: true });
+    pushMsg(acc, conv || chatConv(acc, chat.peer), chat.m);
   }
 
   async function loadRecent(acc) {
@@ -463,13 +511,13 @@
   }
 
   function handleMessage(acc, st) {
-    const ev = st.getChild('event', NS_EVENT);
-    if (ev) {
-      const inner = ev.getChild('items')?.getChild('item')?.getChild('message');
+    if (st.getChild('event', NS_EVENT)) {
+      const inner = mucsubMessage(st);
       if (inner) addIncoming(acc, inner, st, true);
       return;
     }
-    if (st.getChild('result', NS_MAM) || st.attrs.type === 'error') return;
+    if (st.getChild('result', NS_MAM)) return;
+    if (st.attrs.type === 'error') { sendFailed(acc, st); return; }
     if (applyChatState(acc, st)) return;
     const delayed = st.getChild('delay', NS_DELAY);
     if (applyRetract(acc, st, delayed ? Date.parse(delayed.attrs.stamp) : Date.now())) return;
@@ -478,17 +526,21 @@
     addIncoming(acc, st, st, false);
   }
 
+  function sendFailed(acc, st) {
+    const conv = acc.convs['group:' + (st.attrs.from || '').split('/')[0]];
+    if (!conv) return;
+    toast(`${acc.label}: "${conv.title}" grubuna mesaj gönderilemedi`, true);
+    refreshGroups(acc);
+  }
+
   function addIncoming(acc, msg, outer, envelope) {
-    const body = msg.getChildText('body');
-    if (!body) return;
-    const from = msg.attrs.from || outer.attrs.from || '';
-    const [bare, res] = from.split('/');
-    const delay = msg.getChild('delay', NS_DELAY);
+    if (!msg.getChildText('body')) return;
+    const bare = (msg.attrs.from || outer.attrs.from || '').split('/')[0];
+    const delay = msg.getChild('delay', NS_DELAY) || outer.getChild('delay', NS_DELAY);
     const ts = delay ? Date.parse(delay.attrs.stamp) : Date.now();
     if (msg.attrs.type === 'groupchat') {
       ensureGroupKnown(acc, bare);
-      const conv = getConv(acc, 'group:' + bare, { type: 'group', jid: bare, title: groupTitle(acc, bare) });
-      pushMsg(acc, conv, { who: res || '', out: res === acc.myLocal, body, ts, keys: keysOf(msg, outer), env: envelope });
+      pushMsg(acc, groupConv(acc, bare), groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope }));
     } else {
       const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer) });
       if (!m.out && m.id && msg.getChild('request', NS_RECEIPTS)) sendMark(acc, peer, 'received', NS_RECEIPTS, m.id);
@@ -508,6 +560,8 @@
       } catch { }
     }, 300);
   }
+
+  const senderName = (acc, local) => acc.names[local] || (local ? `Eski üye (${local})` : 'oda');
 
   function groupTitle(acc, roomJid) {
     return acc.groups.find(g => g.roomJid === roomJid)?.name || roomJid;
@@ -601,7 +655,7 @@
       const gone = conv.type === 'chat' && isRetracted(conv, m);
       const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
       return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') + (gone ? ' retracted' : '') },
-        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || m.who || 'oda', acc.photos[m.who], acc.tenantId, { small: true }), acc.names[m.who] || m.who || 'oda') : null,
+        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || '?', acc.photos[m.who], acc.tenantId, { small: true }), senderName(acc, m.who)) : null,
         gone ? RETRACTED_TEXT : m.body,
         el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,
           st && st !== 'read' && m.id ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null));
@@ -637,11 +691,26 @@
     markRead(acc, conv);
   }
 
+  const unreadOf = (acc, type) => Object.values(acc.convs)
+    .filter(c => c.type === type && (type !== 'group' || acc.groups.some(g => g.roomJid === c.jid)))
+    .reduce((n, c) => n + c.unread, 0);
+
+  function renderTabBadges() {
+    const acc = active();
+    for (const b of document.querySelectorAll('#tabs button')) {
+      if (b.dataset.tab === 'log') continue;
+      b.querySelector('.badge')?.remove();
+      const n = acc ? unreadOf(acc, b.dataset.tab === 'groups' ? 'group' : 'chat') : 0;
+      if (n) b.append(el('span', { class: 'badge' }, n));
+    }
+  }
+
   function renderAccounts() {
     const box = $('#accountList');
+    renderTabBadges();
     box.replaceChildren(...state.accounts.map(acc => {
-      const unread = Object.values(acc.convs).reduce((n, c) => n + c.unread, 0);
-      return el('div', { class: 'account' + (acc.id === state.activeId ? ' active' : ''), onclick: () => { state.activeId = acc.id; render(); } },
+      const unread = unreadOf(acc, 'chat') + unreadOf(acc, 'group');
+      return el('div', { class: 'account' + (acc.id === state.activeId ? ' active' : ''), onclick: () => { state.activeId = acc.id; render(); refreshGroups(acc); } },
         avatar(acc.label, acc.photo, acc.tenantId, { dot: acc.status }),
         el('div', { class: 'name' }, acc.label, el('div', { class: 'sub' }, acc.myBare || acc.email || acc.id)),
         unread ? el('span', { class: 'badge' }, unread) : null,
@@ -688,19 +757,25 @@
   function renderGroupsList(acc) {
     const box = $('#listGroups');
     if (!box) return;
+    const rows = acc.groups.map(g => {
+      const conv = groupConv(acc, g.roomJid);
+      conv.title = g.name;
+      return { g, conv, last: conv.msgs.at(-1) };
+    }).sort((a, b) => (b.last?.ts || 0) - (a.last?.ts || 0) || a.g.name.localeCompare(b.g.name, 'tr'));
+    const scroll = box.scrollTop;
     box.replaceChildren(
       el('div', { class: 'toolbar' },
         el('button', { onclick: () => { acc.creatingGroup = true; acc.activeGroup = null; render(); } }, 'Yeni grup'),
         el('button', { class: 'secondary', onclick: async () => { try { await loadGroups(acc); } catch (e) { toast(e.message, true); } } }, 'Yenile')),
-      ...acc.groups.map(g => {
-        const key = 'group:' + g.roomJid;
-        const conv = getConv(acc, key, { type: 'group', jid: g.roomJid, title: g.name });
-        conv.title = g.name;
-        return el('div', { class: 'item' + (acc.activeGroup === key ? ' active' : ''), onclick: () => openConv(acc, key, 'groups') },
-          avatar(g.name, null, acc.tenantId),
-          el('div', { class: 'name' }, g.name, el('div', { class: 'meta' }, `${g.memberCount} üye${g.isOwner ? ' · sahibi siz' : ''}`)),
-          conv.unread ? el('span', { class: 'badge' }, conv.unread) : null);
-      }));
+      ...rows.map(({ g, conv, last }) => el('div', { class: 'item' + (acc.activeGroup === conv.key ? ' active' : ''), onclick: () => openConv(acc, conv.key, 'groups') },
+        avatar(g.name, null, acc.tenantId),
+        el('div', { class: 'name' }, g.name,
+          el('div', { class: 'meta preview' }, `${g.memberCount} üye${g.isOwner ? ' · sahibi siz' : ''}`),
+          last ? el('div', { class: 'meta preview' }, `${last.out ? 'Siz' : senderName(acc, last.who)}: ${last.body}`) : null),
+        el('div', { class: 'right' },
+          last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
+          conv.unread ? el('span', { class: 'badge' }, conv.unread) : null))));
+    box.scrollTop = scroll;
   }
 
   function groupExtra(acc, conv) {
@@ -708,14 +783,18 @@
     if (!g) return null;
     const d = acc.groupDetail[g.id];
     const members = d ? d.members : [];
-    const bar = el('div', { class: 'members' }, el('span', { class: 'muted' }, 'Üyeler:'),
-      ...members.map(m => el('span', { class: 'chip' }, m.displayName + (m.isOwner ? ' (sahip)' : ''),
+    const inGroup = new Set(members.map(m => m.userId));
+    const candidates = g.isOwner ? acc.contacts.filter(c => !inGroup.has(c.userId)) : [];
+    const sig = JSON.stringify([g.id, g.isOwner, members.map(m => [m.userId, m.displayName]), candidates.map(c => c.userId)]);
+    const bar = el('div', { class: 'members', id: 'memberBar', 'data-sig': sig }, el('span', { class: 'muted' }, 'Üyeler:'),
+      ...members.map(m => el('span', { class: 'chip' },
+        avatar(m.displayName, acc.photos[m.jid.split('@')[0]], acc.tenantId, { small: true }), m.displayName + (m.isOwner ? ' (sahip)' : ''),
         g.isOwner && !m.isOwner ? el('button', { class: 'x', title: 'Çıkar', onclick: () => groupAction(acc, g, 'remove', m.userId) }, '×') : null)));
     if (g.isOwner) {
-      const inGroup = new Set(members.map(m => m.userId));
-      const candidates = acc.contacts.filter(c => !inGroup.has(c.userId));
-      const sel = el('select', { style: 'width:auto;margin:0' }, ...candidates.map(c => el('option', { value: c.userId }, c.displayName)));
-      bar.append(sel, el('button', { class: 'secondary', onclick: () => sel.value && groupAction(acc, g, 'add', Number(sel.value)) }, 'Ekle'));
+      if (candidates.length) {
+        const sel = el('select', { style: 'width:auto;margin:0' }, ...candidates.map(c => el('option', { value: c.userId }, c.displayName)));
+        bar.append(sel, el('button', { class: 'secondary', onclick: () => groupAction(acc, g, 'add', Number(sel.value)) }, 'Ekle'));
+      }
       bar.append(el('button', { class: 'danger', onclick: () => confirm('Grup silinsin mi?') && groupAction(acc, g, 'delete') }, 'Grubu sil'));
     } else {
       bar.append(el('button', { class: 'danger', onclick: () => groupAction(acc, g, 'leave') }, 'Ayrıl'));
@@ -727,7 +806,7 @@
     try {
       if (action === 'add') await api(acc, 'POST', `/chat/groups/${g.id}/members`, { userIds: [userId] });
       else if (action === 'remove') await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${userId}`);
-      else if (action === 'leave') await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${acc.userId}`);
+      else if (action === 'leave') { await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${acc.userId}`); acc.activeGroup = null; }
       else if (action === 'delete') { await api(acc, 'DELETE', `/chat/groups/${g.id}`); acc.activeGroup = null; }
       await loadGroups(acc);
       render();
@@ -784,13 +863,23 @@
       presenceBar(acc),
       el('button', { class: 'secondary', onclick: () => connect(acc) }, 'Yeniden bağlan'));
     for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === state.tab);
-    for (const t of ['chat', 'groups', 'log']) $('#tab-' + t).hidden = state.tab !== t;
+    for (const t of ['chat', 'groups', 'log']) {
+      $('#tab-' + t).hidden = state.tab !== t;
+      if (state.tab !== t) $('#tab-' + t).replaceChildren();
+    }
     if (state.tab === 'chat') renderChatTab(acc);
     else if (state.tab === 'groups') renderGroupsTab(acc);
     else renderLog(acc);
   }
 
-  function render() { renderAccounts(); renderWorkspace(); }
+  function render() {
+    const acc = active();
+    const conv = acc && viewingConv(acc);
+    if (conv && !document.hidden) conv.unread = 0;
+    renderAccounts();
+    renderWorkspace();
+    if (conv) markRead(acc, conv);
+  }
 
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -811,17 +900,19 @@
     state.tab = b.dataset.tab;
     render();
     const acc = active();
-    if (acc) markRead(acc, viewingConv(acc));
+    if (acc && state.tab === 'groups') refreshGroups(acc);
   });
   document.addEventListener('visibilitychange', () => {
     const acc = active();
     if (!acc || document.hidden) return;
+    refreshGroups(acc);
     const conv = viewingConv(acc);
     if (!conv) return;
     conv.unread = 0;
     markRead(acc, conv);
     renderAccounts();
     if (state.tab === 'chat') renderChatList(acc);
+    else renderGroupsList(acc);
   });
 
   (async () => {

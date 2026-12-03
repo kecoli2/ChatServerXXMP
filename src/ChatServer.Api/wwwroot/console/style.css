@@ -47,7 +47,10 @@ main { display: flex; min-width: 0; min-height: 0; }
 .list .toolbar { display: flex; gap: 6px; margin-bottom: 8px; }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
 .pane .head { padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
-.pane .head .t { font-weight: 600; flex: 1; }
+.pane .head .t { font-weight: 600; flex: 1 0 auto; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane .head .muted { min-width: 0; flex-shrink: 20; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tabs button .badge { margin-left: 6px; }
+.chip .avatar.sm { margin-left: -6px; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .msg { flex: none; max-width: 70%; padding: 7px 11px; border-radius: 12px; background: var(--in); align-self: flex-start; word-break: break-word; white-space: pre-wrap; }
 .msg.out { background: var(--out); align-self: flex-end; }

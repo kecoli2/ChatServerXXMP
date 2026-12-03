@@ -156,7 +156,7 @@ var devEnabled = builder.Configuration.GetValue<bool>("Dev:Enabled");
 if (devEnabled)
 {
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 }
 
 app.UseAuthentication();

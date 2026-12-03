@@ -212,7 +212,10 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
   İç `message` açılır. `from`'un kaynak kısmı (`t7u101`) göndericinin JID yerel kısmıdır, görünen adı `GET /chat/groups/{id}` üye listesinden çözün.
 - **Gönder:** `<message type="groupchat" to="g…@conference.localhost" id="<uuid>"><body>…</body></message>`. Gönderen kendi mesajını da zarfla geri alır; `id` ile yinelenenleri ayıklayın.
 - **Geçmiş:** MAM sorgusu `to="g…@conference.localhost"` ile, `with` alanı olmadan.
-- Zarflı mesajlar kullanıcının kendi arşivine de yazılır, ama grup geçmişi için **oda arşivi** esastır.
+- Zarflı mesajlar kullanıcının kendi arşivine de yazılır, ama grup geçmişi için **oda arşivi** esastır. `with` alanı olmadan yapılan "son yazışmalar" sorgusunda grup mesajları da bu zarfla gelir: grup listesindeki son mesajı ve sırayı buradan kurun.
+- **Çevrimdışıyken gelen zarf:** gönderim zamanı iç `message`'da değil, **dış** zarftaki `<delay xmlns="urn:xmpp:delay">` içindedir. Okunmazsa mesaj bağlanma saatiyle görünür.
+- **Üyelik değişikliği bildirilmez:** gruba eklenen, çıkarılan veya grubu silinen kullanıcıya XMPP'den haber gelmez. Grup listesini sohbet ekranı açılırken yenileyin. Üye olmayanın gönderdiği mesaj `type="error"` ile döner: kullanıcıya gösterin ve listeyi yenileyin.
+- Çıkarılmış üyenin adı `GET /chat/groups/{id}` listesinde yoktur; eski mesajları için yedek bir etiket gösterin. Yeniden veya sonradan eklenen üye, oda geçmişinin tamamını görür.
 
 ## 6. Push bildirimi (FCM)
 
