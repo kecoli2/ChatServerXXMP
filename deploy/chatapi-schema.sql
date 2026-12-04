@@ -332,3 +332,24 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204084745_UserRepresentativeId'
+)
+BEGIN
+    ALTER TABLE [chat].[Users] ADD [RepresentativeId] int NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204084745_UserRepresentativeId'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261204084745_UserRepresentativeId', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

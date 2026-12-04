@@ -46,6 +46,7 @@ public sealed class RepzoneAuthOptions
     public string FullNameClaim { get; set; } = "FullName";
     public string RoleClaim { get; set; } = "Role";
     public string PhotoPathClaim { get; set; } = "PhotoPath";
+    public string RepresentativeIdClaim { get; set; } = "RepresentativeId";
 
     public string[] IssuerList => Split(Issuer);
     public string[] AudienceList => Split(Audience);

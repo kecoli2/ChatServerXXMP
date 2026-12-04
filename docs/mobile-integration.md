@@ -43,10 +43,17 @@ Başlık: `Authorization: Bearer <Repzone token>`. Hata gövdesi: `{ "error": "<
 `GET /chat/contacts` (isteğe bağlı `?refresh=true`: Repzone'dan zorla yenile)
 
 ```json
-[{ "userId": 201, "jid": "t7u201@localhost", "displayName": "Mehmet Temsilci", "role": "Representative", "photoPath": null }]
+[{ "userId": 201, "representativeId": 4512, "jid": "t7u201@localhost", "displayName": "Mehmet Temsilci", "role": "Representative", "photoPath": null }]
 ```
 
 Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şey yapmaz.
+
+`representativeId` sesli arama gibi ana Repzone sunucusuna giden işlemler içindir; Chat API kendisi kullanmaz.
+
+- Kaynak: kişinin kendi token'ındaki `RepresentativeId` claim'i (her Chat API isteğinde güncellenir) ve `Auth/Info/Team` yanıtındaki `RepresentativeId` alanı. `0` veya eksik değer "bilinmiyor" sayılır ve bilinen değeri silmez.
+- `null` olduğu durumlar: kişinin temsilci kaydı yoksa (iki kaynakta da `0`/yok); Team yanıtında alan gelmiyor ve kişi sohbete hiç girmemişse; alan eklenmeden önce oluşmuş kayıtlarda, kişi yeniden istek atana veya onu ekibinde gören biri rehberini yenileyene kadar. `null` ise arama düğmesini göstermeyin.
+- Ters yönlü kişi (temsilcinin gördüğü amir): değer amirin kendi token'ından gelir.
+- Değer sonradan dolabilir; kişi listesini yenilediğinizde güncelleyin.
 
 ### Gruplar
 

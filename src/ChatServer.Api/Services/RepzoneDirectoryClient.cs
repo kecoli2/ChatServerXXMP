@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace ChatServer.Api.Services;
 
-public sealed record DirectoryMember(int UserId, int? TenantId, string DisplayName, string? Role, string? PhotoPath);
+public sealed record DirectoryMember(int UserId, int? TenantId, string DisplayName, string? Role, string? PhotoPath, int? RepresentativeId);
 
 public sealed class RepzoneDirectoryClient(
     HttpClient http, IOptions<RepzoneApiOptions> options, ILogger<RepzoneDirectoryClient> log)
@@ -38,12 +38,14 @@ public sealed class RepzoneDirectoryClient(
                 var first = Str(item, "FirstName");
                 var last = Str(item, "LastName");
                 var name = $"{first} {last}".Trim();
+                var representativeId = Int(item, "RepresentativeId");
                 members.Add(new DirectoryMember(
                     userId.Value,
                     Int(item, "TenantId"),
                     name.Length > 0 ? name : $"User {userId}",
                     Str(item, "Role"),
-                    Str(item, "PhotoPath")));
+                    Str(item, "PhotoPath"),
+                    representativeId > 0 ? representativeId : null));
             }
             return members;
         }

@@ -144,6 +144,9 @@ namespace ChatServer.Api.Data.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("nvarchar(1024)");
 
+                    b.Property<int?>("RepresentativeId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Role")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");

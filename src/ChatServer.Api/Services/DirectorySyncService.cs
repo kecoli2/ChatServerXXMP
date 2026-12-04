@@ -36,8 +36,11 @@ public sealed class DirectorySyncService(
         {
             if (existing.TryGetValue(m.UserId, out var user))
             {
-                if (user.DisplayName != m.DisplayName || user.Role != m.Role || user.PhotoPath != m.PhotoPath)
+                var representativeId = m.RepresentativeId ?? user.RepresentativeId;
+                if (user.DisplayName != m.DisplayName || user.Role != m.Role || user.PhotoPath != m.PhotoPath ||
+                    user.RepresentativeId != representativeId)
                 {
+                    user.RepresentativeId = representativeId;
                     user.DisplayName = m.DisplayName;
                     user.Role = m.Role;
                     user.PhotoPath = m.PhotoPath;
@@ -54,6 +57,7 @@ public sealed class DirectorySyncService(
                     DisplayName = m.DisplayName,
                     Role = m.Role,
                     PhotoPath = m.PhotoPath,
+                    RepresentativeId = m.RepresentativeId,
                     IsActive = true,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -83,6 +87,7 @@ public sealed class DirectorySyncService(
         await db.SaveChangesAsync(ct);
 
         cache.Set(cacheKey, true, TimeSpan.FromMinutes(Math.Max(1, o.CacheMinutes)));
-        log.LogInformation("directory synced for t{Tenant}u{User}: {Count} contacts", me.TenantId, me.UserId, ids.Count);
+        log.LogInformation("directory synced for t{Tenant}u{User}: {Count} contacts, {Representatives} with representative id",
+            me.TenantId, me.UserId, ids.Count, members.Count(m => m.RepresentativeId is not null));
     }
 }

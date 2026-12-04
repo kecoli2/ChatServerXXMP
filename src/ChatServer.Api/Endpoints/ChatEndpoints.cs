@@ -51,11 +51,11 @@ public static class ChatEndpoints
         var rows = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
             .AsNoTracking()
             .OrderBy(u => u.DisplayName)
-            .Select(u => new { u.UserId, u.JidLocal, u.DisplayName, u.Role, u.PhotoPath })
+            .Select(u => new { u.UserId, u.RepresentativeId, u.JidLocal, u.DisplayName, u.Role, u.PhotoPath })
             .ToListAsync(ct);
 
         var domain = chat.Value.XmppDomain;
-        return Results.Ok(rows.Select(r => new ContactDto(r.UserId, $"{r.JidLocal}@{domain}", r.DisplayName, RoleName(r.Role), r.PhotoPath)));
+        return Results.Ok(rows.Select(r => new ContactDto(r.UserId, r.RepresentativeId, $"{r.JidLocal}@{domain}", r.DisplayName, RoleName(r.Role), r.PhotoPath)));
     }
 
     private static string? RoleName(string? role) =>

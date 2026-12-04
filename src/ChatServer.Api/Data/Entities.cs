@@ -18,6 +18,7 @@ public class ChatUser
     public string DisplayName { get; set; } = "";
     public string? Role { get; set; }
     public string? PhotoPath { get; set; }
+    public int? RepresentativeId { get; set; }
     public bool IsActive { get; set; } = true;
     public bool XmppRegistered { get; set; }
     public DateTime CreatedAt { get; set; }

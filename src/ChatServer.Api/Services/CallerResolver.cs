@@ -72,6 +72,10 @@ public sealed class CallerResolver(
         var role = principal.FindFirstValue(o.RoleClaim);
         var photo = principal.FindFirstValue(o.PhotoPathClaim);
 
+        int? representativeId = int.TryParse(principal.FindFirstValue(o.RepresentativeIdClaim), out var parsed) && parsed > 0
+            ? parsed
+            : null;
+
         var user = await db.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId, ct);
         if (user is null)
         {
@@ -84,6 +88,7 @@ public sealed class CallerResolver(
                 DisplayName = string.IsNullOrWhiteSpace(fullName) ? $"User {userId}" : fullName,
                 Role = role,
                 PhotoPath = string.IsNullOrWhiteSpace(photo) ? null : photo,
+                RepresentativeId = representativeId,
                 IsActive = true,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -107,6 +112,12 @@ public sealed class CallerResolver(
                 user.PhotoPath = photo;
                 user.UpdatedAt = now;
             }
+        }
+
+        if (representativeId is not null && user.RepresentativeId != representativeId)
+        {
+            user.RepresentativeId = representativeId;
+            user.UpdatedAt = now;
         }
 
         if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
