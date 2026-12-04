@@ -23,6 +23,7 @@
   const GROUP_POLL = 30000;
   const STORE = 'chatconsole.accounts';
   const CDN_IMAGES = 'https://cdn.repzone.com/images/';
+  const CDN_IMAGES_RAW = 'https://cdn.repzone.com/image-raw/';
   const CDN_FILES = 'https://pikachuprodstore.blob.core.windows.net/files/';
   const NS_OOB = 'jabber:x:oob';
   const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'];
@@ -464,13 +465,22 @@
     const link = (...kids) => el('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, ...kids);
     const missing = (node) => node.addEventListener('error', () => node.replaceWith(el('span', { class: 'att broken' }, `Dosya açılamadı: ${media.name || media.path}`)));
     if (image) {
+      const raw = mediaUrl(acc, media.path, CDN_IMAGES_RAW);
       const img = el('img', { class: 'att-img', src: mediaUrl(acc, media.path, CDN_IMAGES + 'xs/'), alt: media.name || 'resim', referrerpolicy: 'no-referrer' });
-      missing(img);
-      return el('div', { class: 'att' }, link(img));
+      const anchor = link(img);
+      img.addEventListener('error', () => { anchor.href = raw; missing(img); img.src = raw; }, { once: true });
+      return el('div', { class: 'att' }, anchor);
     }
     if (media.kind === 'video') {
       const poster = media.thumb && mediaUrl(acc, media.thumb, CDN_IMAGES + 'xs/');
-      return el('div', { class: 'att' }, el('video', { class: 'att-video', controls: true, preload: 'none', poster: poster || null, src: full }), el('div', { class: 'att-info' }, link(details || 'video')));
+      const video = el('video', { class: 'att-video', controls: true, preload: 'none', poster: poster || null, src: full });
+      if (poster) {
+        const probe = new Image();
+        probe.referrerPolicy = 'no-referrer';
+        probe.onerror = () => { video.poster = mediaUrl(acc, media.thumb, CDN_IMAGES_RAW); };
+        probe.src = poster;
+      }
+      return el('div', { class: 'att' }, video, el('div', { class: 'att-info' }, link(details || 'video')));
     }
     if (media.kind === 'audio')
       return el('div', { class: 'att' }, el('audio', { controls: true, preload: 'none', src: full }), el('div', { class: 'att-info' }, link(details || 'ses')));
