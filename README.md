@@ -73,7 +73,8 @@ API, grup oluştururken ve üye eklerken her üyeyi odaya **abone** eder (`urn:x
 
 - Mesajlar kullanıcının bare JID'ine `pubsub#event` zarfı içinde gelir; istemci iç mesajı açar ve `id` / `stanza-id` ile tekrarı ayıklar. Çevrimdışıysa aynı zarf offline kuyruğa düşer ve push tetiklenir.
 - Gönderme: `type=groupchat` mesajı doğrudan oda JID'ine, katılmadan. Gönderen kendi mesajını da zarfla geri alır.
-- Grup geçmişi için oda MAM'i (`to=oda`) sorgulanır. Zarflı mesaj kullanıcının kendi MAM arşivine de yazılır.
+- Grup geçmişi için oda MAM'i (`to=oda`) sorgulanır. Zarflı mesaj kullanıcının kendi arşivine **yazılmaz** (`user_mucsub_from_muc_archive: true`); "son yazışmalar" sorgusu grup mesajlarını oda arşivinden üretir. 50 kişilik grupta ölçülen etki: arşiv satırı 51 kat az, yoğun trafikte teslim gecikmesi saniyelerden milisaniyelere. Bedeli: çıkarılan üye ve silinen grubun üyeleri geçmişi sunucudan alamaz; grupta "sohbeti sil" yalnız istemcide `clearedAt` süzmesiyle görünür.
+- Bu ayarda ejabberd çevrimdışı üyeye tek grup mesajı için iki push üretir; `ejabberd/modules/mod_mucsub_push_once.erl` bunu tek push'a indirir.
 - Grup push'unda başlık grup adıdır, gövde sabittir. ejabberd bildirimde yalnızca oda JID'ini iletir, **gönderen adı gösterilemez**.
 
 Tüm istemci sözleşmesi: [docs/mobile-integration.md](docs/mobile-integration.md).

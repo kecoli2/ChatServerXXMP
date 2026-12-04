@@ -85,8 +85,8 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 - O konuşmanın yerel deposunda `clearedAt` ve öncesi ne varsa silin.
 - Sunucu zaman damgası taşıyan (arşiv veya `<delay>`) ve `clearedAt`'ten eski olan her mesajı atın: silmeden önce çevrimdışı kuyruğa düşen mesaj bağlanınca yine gelir (ölçüldü). Damgasız canlı mesajı atmayın.
 - Birebir konuşmada sunucu çağıranın arşivini temizler; karşı tarafınki durur.
-- **Grupta oda arşivi ortaktır, silinmez.** Oda geçmişini sorgularken MAM `start` alanına `clearedAt` verin.
-- Eski (çıkarılmış ya da silinmiş) grubu silerken de bu istek gönderilir; yalnız yerelde silmek yetmez, mesajlar kullanıcının kendi arşivinden geri gelir. Diğer üyelerin kopyası durur. Çıkaranla birebir arşivdeki `group-removed` sinyali silinmez: `clearedAt`'ten eskiyse yok sayın.
+- **Grupta oda arşivi ortaktır, silinmez** ve "son yazışmalar" sorgusu grup mesajlarını oradan üretir: silinen grup konuşmasının eski mesajları sunucudan gelmeye devam eder. `clearedAt`'ten eski damgalı mesajları atmak bu yüzden **zorunludur**; oda geçmişini sorgularken MAM `start` alanına `clearedAt` verin.
+- Eski (çıkarılmış ya da silinmiş) grubu silerken de bu istek gönderilir (silme tarihi diğer cihazlara böyle taşınır). Diğer üyelerin görünümü değişmez. Çıkaranla birebir arşivdeki `group-removed` sinyali silinmez: `clearedAt`'ten eskiyse yok sayın.
 - Silme geri alınamaz. Ek dosyaları tek taraf silince durur; birebirde **iki taraf da** silince depodan silinir (bkz. Ekler). Grup sohbetini silmek dosya silmez.
 
 ### Ekler
@@ -275,7 +275,7 @@ Tepki (XEP-0444); grupta `type="groupchat"` ve `to` = oda JID:
   İç `message` açılır. `from`'un kaynak kısmı (`t7u101`) göndericinin JID yerel kısmıdır, görünen adı `GET /chat/groups/{id}` üye listesinden çözün.
 - **Gönder:** `<message type="groupchat" to="g…@conference.localhost" id="<uuid>"><body>…</body></message>`. Gönderen kendi mesajını da zarfla geri alır; `id` ile yinelenenleri ayıklayın.
 - **Geçmiş:** MAM sorgusu `to="g…@conference.localhost"` ile, `with` alanı olmadan.
-- Zarflı mesajlar kullanıcının kendi arşivine de yazılır, ama grup geçmişi için **oda arşivi** esastır. `with` alanı olmadan yapılan "son yazışmalar" sorgusunda grup mesajları da bu zarfla gelir: grup listesindeki son mesajı ve sırayı buradan kurun.
+- Grup mesajları kullanıcının kendi arşivine **yazılmaz** (`mod_mam: user_mucsub_from_muc_archive`); tek kayıt **oda arşividir**. `with` alanı olmadan yapılan "son yazışmalar" sorgusunda sunucu, abone olunan grupların mesajlarını oda arşivinden aynı zarf biçiminde ekler: grup listesindeki son mesajı ve sırayı buradan kurun. Gruptan çıkarılan veya grubu silinen kullanıcı o grubun mesajlarını sunucudan **artık alamaz** (yerel kopyası durur, yeni kurulumda gelmez). Sonradan eklenen üye önceki mesajları bu sorguda da görür.
 - **Çevrimdışıyken gelen zarf:** gönderim zamanı iç `message`'da değil, **dış** zarftaki `<delay xmlns="urn:xmpp:delay">` içindedir. Okunmazsa mesaj bağlanma saatiyle görünür.
 - **Üyelik değişikliği bildirilmez:** gruba eklenen, çıkarılan veya grubu silinen kullanıcıya sunucudan XMPP haberi gelmez. Grup listesini sohbet ekranı açılırken yenileyin; listede olmayan odadan canlı mesaj gelince de yenileyin. Üye olmayanın gönderdiği mesaj `type="error"` ile döner: kullanıcıya gösterin ve listeyi yenileyin.
 - **Ekleme sinyali (istemci gönderir):** üyeyi ekleyen istemci, `POST /chat/groups` (her üyeye) ve `POST /chat/groups/{id}/members` (eklenenlere) başarılı olduktan sonra eklenenin bare JID'ine (grup detayından) gövdesiz, arşivlenmeyen mesaj yollar; kendisine göndermez.
@@ -293,7 +293,7 @@ Tepki (XEP-0444); grupta `type="groupchat"` ve `to` = oda JID:
 - Okundu: aynı biçimde `<displayed xmlns="urn:xmpp:chat-markers:0" id="MESAJ-ID"/>`.
 - Kimin gönderdiği iç `message`'ın `from` kaynağıdır (`oda/nick`). Gönderen kendi işaretini de geri alır: kendi `displayed` kaydınızı "buraya kadar okudum" bilgisi olarak kullanın, sayaçlara katmayın.
 - `displayed` (ve konsolda `received`) o mesaja **kadar** olan mesajları kapsar. "Okundu n/m" için m = üye sayısı − 1.
-- Ölçüldü (`poc/group-signals-probe.mjs`, 18/18): odaya katılmadan gönderilen gövdesiz `reactions`, `received`, `displayed` tüm abonelere iletilir, `store` ile oda arşivinde ve abonenin kendi arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir ve push üretmez.
+- Ölçüldü (`poc/group-signals-probe.mjs`, 18/18): odaya katılmadan gönderilen gövdesiz `reactions`, `received`, `displayed` tüm abonelere iletilir, `store` ile oda arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir ve push üretmez.
 - Bu işaretler arşiv sayfasında yer tutar: grup geçmişinde sayfa boyutunu geniş tutun veya mesaj sayısı yetene kadar geriye sayfalayın.
 
 ### Grupta yazıyor bilgisi (XEP-0085)
@@ -326,7 +326,7 @@ Yalnız grupta; "yalnız sahip açar ve kapatır" istemci kuralıdır, sunucu de
 - Oy (gövdesiz): `<message type="groupchat" to="ODA" id="<uuid>"><poll-vote xmlns="urn:repzone:chat:0" poll="ANKET-MESAJ-ID"><choice id="2"/></poll-vote><store xmlns="urn:xmpp:hints"/></message>`. Her gönderim kişinin o anketteki seçimlerinin tamamıdır (`choice` yoksa oy geri alınmış); kişi başına en yeni zamanlı olan geçerlidir; tek seçimlide ilk `choice`; bilinmeyen kimlik yok sayılır.
 - Kapatma (gövdesiz): aynı biçimde `<poll-close xmlns="urn:repzone:chat:0" poll="ANKET-MESAJ-ID"/>`. Yalnız anketi gönderenden gelirse geçerlidir; kapanıştan sonraki zamanlı oylar sayılmaz (kişinin kapanıştan önceki son oyu kalır). Yeniden açma yoktur.
 - Zaman: arşiv veya `<delay>` damgası; damgasız canlı sinyalde alınış anı.
-- Ölçüldü (`poc/group-live-probe.mjs`, 22/22): oy ve kapatma tüm abonelere ulaşır, oda ve abone arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir, push üretmez; anket mesajı (gövdeli) push üretir.
+- Ölçüldü (`poc/group-live-probe.mjs`, 22/22): oy ve kapatma tüm abonelere ulaşır, oda arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir, push üretmez; anket mesajı (gövdeli) push üretir.
 - Oy ve kapatma da arşiv sayfasında yer tutar: anket sonucu için o anketten sonrasını eksiksiz okuyun.
 - Test konsolu dosya yükleyemez: grup fotoğrafını yazışmalardaki bir resimden seçer veya CDN yolu elle yazılır.
 

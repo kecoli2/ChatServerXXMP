@@ -55,6 +55,15 @@ async function archive(c, { with: withJid, to, start, raw } = {}) {
 }
 const unwrap = (m) => m.getChild("event", "http://jabber.org/protocol/pubsub#event")?.getChild("items")?.getChild("item")?.getChild("message") ?? m;
 const fromRoom = async (c, room) => (await archive(c, { raw: true })).filter(m => [m, unwrap(m)].some(x => (x.attrs.from ?? "").split("/")[0] === room)).length;
+const stampedFrom = async (c, room) => {
+  const queryid = crypto.randomUUID(), items = [];
+  const h = (st) => { const r = st.is("message") && st.getChild("result", "urn:xmpp:mam:2"); if (r && r.attrs.queryid === queryid) items.push(r.getChild("forwarded", "urn:xmpp:forward:0")); };
+  c.on("stanza", h);
+  await c.iqCaller.request(xml("iq", { type: "set" }, xml("query", { xmlns: "urn:xmpp:mam:2", queryid }, xml("set", { xmlns: "http://jabber.org/protocol/rsm" }, xml("max", {}, "100"), xml("before")))), 8000);
+  await sleep(300); c.off("stanza", h);
+  return items.map(f => ({ message: unwrap(f.getChild("message")), at: Date.parse(f.getChild("delay", "urn:xmpp:delay")?.attrs.stamp ?? "") }))
+    .filter(x => (x.message.attrs.from ?? "").split("/")[0] === room);
+};
 const send = (c, to, body, type = "chat") => c.send(xml("message", { type, to, id: crypto.randomUUID() }, xml("body", {}, body)));
 const psql = (q) => spawnSync("docker", ["exec", "chat-postgres", "psql", "-U", "chat_app", "-d", "chatdb", "-tAc", q], { encoding: "utf8" }).stdout.trim();
 const resetClears = () => {
@@ -115,7 +124,8 @@ try {
   const delG = await call("DELETE", `/chat/conversations/group/${g.id}`, { user: B });
   check("Grup sohbeti silme 200", delG.status === 200 && delG.json?.jid === g.roomJid, `${delG.status}`);
   const bOwn = await archive(b);
-  check("Silen uyenin kendi arsivinde grup mesaji kalmadi", !bOwn.includes("grup bir") && !bOwn.includes("grup iki"), bOwn.join("|"));
+  const served = await stampedFrom(b, g.roomJid);
+  check("Grup mesajlari oda arsivinden gelmeye devam eder, damgalari clearedAt'ten eski (istemci eler)", served.length >= 2 && served.every(x => x.at <= Date.parse(delG.json.clearedAt)), `${served.length}`);
   check("Silen uyenin birebir mesajlari duruyor", bOwn.includes("a-b bir"));
   check("Diger uyenin arsivi duruyor", (await archive(c)).includes("grup bir"));
   check("Oda arsivi ortak, silinmedi", (await archive(b, { to: g.roomJid })).includes("grup bir"));
@@ -151,7 +161,8 @@ try {
   check("Uye cikariliyor", (await call("DELETE", `/chat/groups/${old.id}/members/${C}`, { user: A })).status === 204);
   c = await connect(C);
   await sleep(800);
-  check("On kosul: cikarilan uyenin arsivinde grup zarflari duruyor", (await fromRoom(c, room)) >= 2, `${await fromRoom(c, room)}`);
+  check("Cikarilan uye grup mesajlarini son yazismalardan alamaz", (await fromRoom(c, room)) === 0, `${await fromRoom(c, room)}`);
+  check("Cikarilan uye oda gecmisini de alamaz", await archive(c, { to: room }).then(r => r.length === 0, () => true));
 
   await c.stop(); await sleep(1500);
   const gone = await call("DELETE", `/chat/conversations/room/${roomName}`, { user: C });
@@ -160,23 +171,22 @@ try {
   await sleep(800);
   check("Cikarilan uyenin 'son yazismalar' sorgusunda odadan hic kayit yok", (await fromRoom(c, room)) === 0, `${await fromRoom(c, room)}`);
   check("Cikarilan uyenin birebir mesaji duruyor", (await archive(c)).includes("a-c bir"));
-  check("Diger uyenin kopyasi duruyor", (await fromRoom(b, room)) >= 3);
+  check("Diger uye son yazismalarda odayi goruyor", (await fromRoom(b, room)) >= 3);
   check("Cikarilan uyenin silinenler listesinde oda var", (await call("GET", "/chat/conversations/cleared", { user: C })).json?.some(x => x.jid === room));
   check("Grup kimligiyle de silinebiliyor", (await call("DELETE", `/chat/conversations/group/${old.id}`, { user: C })).status === 200);
 
   check("Baska tenant oda adiyla silemiyor (404)", (await call("DELETE", `/chat/conversations/room/${roomName}`, { user: B, tenant: 8 })).status === 404);
   check("Baska tenant grup kimligiyle silemiyor (404)", (await call("DELETE", `/chat/conversations/group/${old.id}`, { user: B, tenant: 8 })).status === 404);
-  check("Baska tenant denemesi uyenin kopyasina dokunmadi", (await fromRoom(b, room)) >= 3);
+  check("Baska tenant denemesi uyenin gorunumune dokunmadi", (await fromRoom(b, room)) >= 3);
   check("Olmayan oda 404", (await call("DELETE", "/chat/conversations/room/gyok", { user: C })).status === 404);
   check("Tokensiz oda silme 401", (await call("DELETE", `/chat/conversations/room/${roomName}`)).status === 401);
 
   check("Sahip grubu siliyor", (await call("DELETE", `/chat/groups/${old.id}`, { user: A })).status === 204);
   await sleep(800);
-  check("On kosul: grup silinince uyenin ve sahibin kopyasi duruyor", (await fromRoom(b, room)) >= 3 && (await fromRoom(a, room)) >= 3);
+  check("Grup silinince uyenin ve sahibin son yazismalarinda odadan kayit kalmaz", (await fromRoom(b, room)) === 0 && (await fromRoom(a, room)) === 0);
   const byMember = await call("DELETE", `/chat/conversations/room/${roomName}`, { user: B });
   check("Silinmis grubu uye silebiliyor", byMember.status === 200, `${byMember.status}`);
   check("Silinmis grup: uyenin arsivinde odadan hic kayit yok", (await fromRoom(b, room)) === 0, `${await fromRoom(b, room)}`);
-  check("Sahibin kopyasi o ana kadar duruyor", (await fromRoom(a, room)) >= 3);
   check("Silinmis grubu sahibi de silebiliyor", (await call("DELETE", `/chat/conversations/group/${old.id}`, { user: A })).status === 200);
   check("Silinmis grup: sahibin arsivinde odadan hic kayit yok", (await fromRoom(a, room)) === 0, `${await fromRoom(a, room)}`);
   for (const [name, u] of [["sahip", A], ["uye", B], ["cikarilan", C]])

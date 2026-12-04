@@ -58,6 +58,9 @@ API üretim modunda hatalı yapılandırmayla **başlamaz**: sır uzunlukları, 
 
 **Güncelleme:** yeni imajı derle, `API_IMAGE` (modül veya ejabberd değiştiyse `EJABBERD_IMAGE`) etiketini değiştir, yeni migration varsa `chatapi-schema.sql` dosyasını yeniden üretip (`dotnet ef migrations script --idempotent`) çalıştır, ardından `up -d`.
 
+`user_mucsub_from_muc_archive` kapalıyken veri yazılmış bir kuruluma açılırsa eski grup mesajları iki kez görünür; üyelerdeki eski grup kopyalarını bir kez silin (geri alınamaz, oda geçmişi durur):
+`DELETE FROM archive WHERE username NOT LIKE '%@%' AND bare_peer LIKE '%@conference.%' AND xml LIKE '%urn:xmpp:mucsub:nodes:messages%';`
+
 **Sır döndürme:**
 - `JWT_HS256_SECRET`: `.env.prod` ve `jwt.key` birlikte değiştirilip ejabberd ile API yeniden başlatılır. Açık istemci oturumlarının XMPP token'ları (60 dk) geçersiz olur, istemciler yeni token alıp yeniden bağlanır.
 - `PUSH_COMPONENT_SECRET`, `ADMIN_API_KEY`, `REPZONE_JWT_SIGNING_KEY`: `.env.prod` güncellenip ilgili servisler yeniden başlatılır. `REPZONE_JWT_SIGNING_KEY`, Repzone backend'in `JWTSecret` değeriyle aynı olmalıdır.
