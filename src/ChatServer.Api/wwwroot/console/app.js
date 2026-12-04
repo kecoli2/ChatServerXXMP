@@ -371,16 +371,32 @@
     refreshOpen(acc, conv);
   }
 
+  function mergedReactions(conv, msgs) {
+    const merged = new Map();
+    for (const m of msgs) {
+      for (const [sender, { emojis }] of conv.reactions.get(m.id) || [])
+        if (emojis.length && !merged.has(sender)) merged.set(sender, emojis);
+    }
+    return merged;
+  }
+
+  const albumMessages = (conv, m) => messageRuns(conv).find(run => run.items.some(x => x.m === m)).items.map(x => x.m);
+
   async function react(acc, conv, m, emoji) {
     if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
-    const mine = conv.reactions.get(m.id)?.get(acc.myLocal)?.emojis || [];
-    const next = mine.includes(emoji) ? [] : [emoji];
+    const msgs = albumMessages(conv, m).filter(x => x.id);
+    const next = mergedReactions(conv, msgs).get(acc.myLocal)?.includes(emoji) ? [] : [emoji];
+    const writes = msgs
+      .map((x, n) => ({ id: x.id, emojis: n === 0 ? next : [], had: !!conv.reactions.get(x.id)?.get(acc.myLocal)?.emojis.length }))
+      .filter(w => w.emojis.length || w.had);
     conv.reactingTo = null;
-    try {
-      await acc.xmpp.send(xml('message', { type: conv.type === 'group' ? 'groupchat' : 'chat', to: conv.jid, id: uid() },
-        xml('reactions', { xmlns: NS_REACTIONS, id: m.id }, ...next.map(e => xml('reaction', {}, e))), xml('store', { xmlns: NS_HINTS })));
-    } catch (e) { toast(`Tepki gönderilemedi: ${e.message || e}`, true); return; }
-    setReaction(acc, conv, m.id, acc.myLocal, next, Date.now());
+    for (const { id, emojis } of writes) {
+      try {
+        await acc.xmpp.send(xml('message', { type: conv.type === 'group' ? 'groupchat' : 'chat', to: conv.jid, id: uid() },
+          xml('reactions', { xmlns: NS_REACTIONS, id }, ...emojis.map(e => xml('reaction', {}, e))), xml('store', { xmlns: NS_HINTS })));
+      } catch (e) { toast(`Tepki gönderilemedi: ${e.message || e}`, true); break; }
+      setReaction(acc, conv, id, acc.myLocal, emojis, Date.now());
+    }
     updateMessages(acc);
   }
 
@@ -804,9 +820,9 @@
       el('button', { class: 'x', title: 'Vazgeç', onclick: () => { conv.replyTo = null; renderReplyBar(acc, conv); } }, '×'));
   }
 
-  function reactionRow(acc, conv, m) {
+  function reactionRow(acc, conv, msgs) {
     const totals = new Map();
-    for (const [sender, { emojis }] of conv.reactions.get(m.id) || []) {
+    for (const [sender, emojis] of mergedReactions(conv, msgs)) {
       for (const emoji of emojis) {
         const t = totals.get(emoji) || { names: [], mine: false };
         t.names.push(sender === acc.myLocal ? 'Siz' : senderName(acc, sender));
@@ -816,7 +832,29 @@
     }
     if (!totals.size) return null;
     return el('div', { class: 'reacts' }, ...[...totals].map(([emoji, t]) =>
-      el('button', { class: 'react' + (t.mine ? ' mine' : ''), title: t.names.join(', '), onclick: () => react(acc, conv, m, emoji) }, t.names.length > 1 ? `${emoji} ${t.names.length}` : emoji)));
+      el('button', { class: 'react' + (t.mine ? ' mine' : ''), title: t.names.join(', '), onclick: () => react(acc, conv, msgs[0], emoji) }, t.names.length > 1 ? `${emoji} ${t.names.length}` : emoji)));
+  }
+
+  function quoteNode(acc, conv, id) {
+    const target = conv.msgs.find(m => m.id === id);
+    const visual = target?.media && !isGone(conv, target) && (target.media.kind === 'image' || target.media.kind === 'video');
+    return el('button', { type: 'button', class: 'quote', title: 'Mesaja git', onclick: () => jumpTo(acc, conv, id) },
+      visual ? thumbNode(acc, target.media) : null,
+      el('span', {}, quoteText(acc, conv, id)));
+  }
+
+  const albumId = (first) => first.id || String(first.ts);
+
+  function jumpTo(acc, conv, id) {
+    const run = messageRuns(conv).find(r => r.items.some(x => x.m.id === id));
+    if (!run) { toast('Yanıtlanan mesaj yüklü değil'); return; }
+    if (run.items.length > 4 && run.items.findIndex(x => x.m.id === id) >= 3) conv.openAlbums.add(albumId(run.items[0].m));
+    conv.flash = id;
+    updateMessages(acc);
+    const find = () => [...($('#msgs')?.querySelectorAll('[data-id]') || [])].find(n => n.dataset.id === id);
+    find()?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    clearTimeout(conv.flashTimer);
+    conv.flashTimer = setTimeout(() => { conv.flash = null; find()?.classList.remove('flash'); }, 1800);
   }
 
   const fmtTime = (ts) => new Date(ts).toLocaleTimeString('tr-TR');
@@ -880,10 +918,14 @@
   const reactionPicker = (acc, conv, m) => m.id && conv.reactingTo === m.id
     ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null;
 
+  const canAct = (acc, conv, m) => !!m.id && !isGone(conv, m) && !isFormerGroup(acc, conv);
+
+  const reactButton = (acc, conv, m) => canAct(acc, conv, m)
+    ? el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki') : null;
+
   function messageActions(acc, conv, m, st) {
-    if (!m.id || isGone(conv, m) || isFormerGroup(acc, conv)) return [];
+    if (!canAct(acc, conv, m)) return [];
     return [
-      el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki'),
       el('button', { class: 'act', onclick: () => { conv.replyTo = m.id; renderReplyBar(acc, conv); $('#msgInput')?.focus(); } }, 'Yanıtla'),
       st && st !== 'read' ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null,
     ].filter(Boolean);
@@ -899,21 +941,21 @@
     const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
     const gs = groupState && m.out ? groupState(i) : null;
     const usable = !gone && !!m.id;
-    return el('div', { class: bubbleClass(m) + (gone ? ' retracted' : '') },
+    return el('div', { class: bubbleClass(m) + (gone ? ' retracted' : '') + (m.id && conv.flash === m.id ? ' flash' : ''), 'data-id': m.id },
       senderLine(acc, conv, m),
       m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
-      m.replyTo && !gone ? el('div', { class: 'quote' }, quoteText(acc, conv, m.replyTo)) : null,
+      m.replyTo && !gone ? quoteNode(acc, conv, m.replyTo) : null,
       m.media && !gone ? attachmentNode(acc, m.media) : null,
       gone ? RETRACTED_TEXT : m.media?.fallback ? null : m.body,
-      usable ? reactionRow(acc, conv, m) : null,
+      usable ? reactionRow(acc, conv, [m]) : null,
       usable ? reactionPicker(acc, conv, m) : null,
-      timeLine(m, st, gs, messageActions(acc, conv, m, st)));
+      timeLine(m, st, gs, [reactButton(acc, conv, m), ...messageActions(acc, conv, m, st)]));
   }
 
   function albumNode(acc, conv, items, stateOf, groupState) {
     const msgs = items.map(x => x.m);
     const first = msgs[0], last = msgs.at(-1);
-    const key = first.id || String(first.ts);
+    const key = albumId(first);
     const shown = conv.openAlbums.has(key) || msgs.length <= 4 ? msgs.length : 4;
     const states = conv.type === 'chat' && first.out ? items.map(x => stateOf(x.m, x.i)) : null;
     const weakest = states ? ['sent', 'delivered', 'read'].find(s => states.includes(s)) : null;
@@ -922,18 +964,18 @@
     const tiles = msgs.slice(0, shown).map((m, n) => {
       const more = shown < msgs.length && n === shown - 1;
       const open = () => { if (!more) { openViewer(acc, msgs, n); return; } conv.openAlbums.add(key); updateMessages(acc); };
-      return el('div', { class: 'tile' + (shown % 2 && n === shown - 1 ? ' wide' : '') },
+      return el('div', { class: 'tile' + (shown % 2 && n === shown - 1 ? ' wide' : '') + (m.id && conv.flash === m.id ? ' flash' : ''), 'data-id': more ? null : m.id },
         el('button', { type: 'button', class: 'frame', onclick: open }, thumbNode(acc, m.media), more ? el('span', { class: 'more' }, `+${msgs.length - 3}`) : null),
-        more ? null : reactionRow(acc, conv, m),
-        more ? null : reactionPicker(acc, conv, m),
         more ? null : el('div', { class: 'tile-acts' }, messageActions(acc, conv, m, states?.[n])));
     });
     return el('div', { class: bubbleClass(last) },
       senderLine(acc, conv, first),
-      quoted ? el('div', { class: 'quote' }, quoteText(acc, conv, quoted.replyTo)) : null,
+      quoted ? quoteNode(acc, conv, quoted.replyTo) : null,
       el('div', { class: 'album' }, tiles),
       msgs.filter(m => !m.media.fallback && m.body).map(m => el('div', { class: 'caption' }, m.body)),
-      timeLine(last, weakest, gs, []));
+      reactionRow(acc, conv, msgs),
+      reactionPicker(acc, conv, first),
+      timeLine(last, weakest, gs, [reactButton(acc, conv, first)]));
   }
 
   function withRawFallback(acc, img, path, onLost) {
