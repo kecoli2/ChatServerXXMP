@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ChatServer.Api.Data;
 using ChatServer.Api.Services;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,7 @@ public static class ConversationEndpoints
         g.MapGet("/cleared", List);
         g.MapDelete("/direct/{userId:int}", ClearDirect);
         g.MapDelete("/group/{groupId:guid}", ClearGroup);
+        g.MapDelete("/room/{roomName}", ClearRoom);
     }
 
     private static async Task<IResult> List(
@@ -37,7 +39,7 @@ public static class ConversationEndpoints
 
         var groupIds = rows.Where(r => r.ConversationType == Group).Select(r => Guid.Parse(r.ConversationId)).ToList();
         var rooms = await db.Groups.AsNoTracking()
-            .Where(x => x.TenantId == me.TenantId && x.DeletedAt == null && groupIds.Contains(x.Id))
+            .Where(x => x.TenantId == me.TenantId && groupIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id.ToString(), x => $"{x.RoomName}@{o.MucDomain}", ct);
 
         var result = new List<ClearedConversationDto>();
@@ -77,21 +79,28 @@ public static class ConversationEndpoints
         return result;
     }
 
-    private static async Task<IResult> ClearGroup(
+    private static Task<IResult> ClearGroup(
         Guid groupId, HttpContext http, CallerResolver caller, ChatDbContext db,
-        EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
+        EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct) =>
+        ClearGroupAsync(x => x.Id == groupId, http, caller, db, ejabberd, opt.Value, ct);
+
+    private static Task<IResult> ClearRoom(
+        string roomName, HttpContext http, CallerResolver caller, ChatDbContext db,
+        EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct) =>
+        ClearGroupAsync(x => x.RoomName == roomName, http, caller, db, ejabberd, opt.Value, ct);
+
+    private static async Task<IResult> ClearGroupAsync(
+        Expression<Func<ChatGroup, bool>> match, HttpContext http, CallerResolver caller, ChatDbContext db,
+        EjabberdClient ejabberd, ChatOptions o, CancellationToken ct)
     {
         var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
         var me = c.User!;
-        var o = opt.Value;
 
-        var group = await db.Groups.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == groupId && x.TenantId == me.TenantId && x.DeletedAt == null
-                                      && x.Members.Any(m => m.UserId == me.UserId), ct);
+        var group = await db.Groups.AsNoTracking().Where(x => x.TenantId == me.TenantId).FirstOrDefaultAsync(match, ct);
         if (group is null) return Results.NotFound();
 
-        return await ClearAsync(me, Group, groupId.ToString(), $"{group.RoomName}@{o.MucDomain}", db, ejabberd, o, ct);
+        return await ClearAsync(me, Group, group.Id.ToString(), $"{group.RoomName}@{o.MucDomain}", db, ejabberd, o, ct);
     }
 
     private static async Task<IResult> ClearAsync(

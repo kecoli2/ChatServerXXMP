@@ -257,9 +257,13 @@
     if (acc.status === 'online') loadGroups(acc, true).catch(() => { });
   }
 
+  const isFormerGroup = (acc, conv) => conv.type === 'group' && !acc.groups.some(g => g.roomJid === conv.jid);
+  const formerGroups = (acc) => Object.values(acc.convs).filter(c => c.type === 'group' && c.msgs.length && isFormerGroup(acc, c));
+
   function dropGroup(acc, g) {
     const key = 'group:' + g.roomJid;
-    delete acc.convs[key];
+    const conv = acc.convs[key];
+    if (conv) Object.assign(conv, { title: g.name, unread: 0, loaded: false, replyTo: null, reactingTo: null });
     delete acc.groupDetail[g.id];
     if (acc.activeGroup !== key) return;
     acc.activeGroup = null;
@@ -329,7 +333,7 @@
   }
 
   function markRead(acc, conv) {
-    if (!conv || acc.status !== 'online' || document.hidden) return;
+    if (!conv || acc.status !== 'online' || document.hidden || isFormerGroup(acc, conv)) return;
     if (acc.id !== state.activeId || viewingConv(acc) !== conv) return;
     const last = [...conv.msgs].reverse().find(m => !m.out && m.markable && m.id && !isRetracted(conv, m));
     if (!last || conv.readSent === last.id) return;
@@ -745,7 +749,7 @@
   }
 
   async function loadHistory(acc, conv) {
-    if (conv.loaded || !acc.xmpp || acc.status !== 'online') return;
+    if (conv.loaded || !acc.xmpp || acc.status !== 'online' || isFormerGroup(acc, conv)) return;
     conv.loaded = true;
     try {
       const items = await mamQuery(acc, conv.type === 'group' ? { to: conv.jid, start: acc.cleared[conv.jid], max: 200 } : { withJid: conv.jid, max: 200 });
@@ -877,7 +881,7 @@
     ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null;
 
   function messageActions(acc, conv, m, st) {
-    if (!m.id || isGone(conv, m)) return [];
+    if (!m.id || isGone(conv, m) || isFormerGroup(acc, conv)) return [];
     return [
       el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki'),
       el('button', { class: 'act', onclick: () => { conv.replyTo = m.id; renderReplyBar(acc, conv); $('#msgInput')?.focus(); } }, 'Yanıtla'),
@@ -995,13 +999,16 @@
 
   async function clearConversation(acc, conv) {
     const group = conv.type === 'group';
-    const target = group ? acc.groups.find(g => g.roomJid === conv.jid)?.id : acc.contacts.find(c => c.jid === conv.jid)?.userId;
-    if (target == null) return;
+    const former = isFormerGroup(acc, conv);
+    const peer = group ? null : acc.contacts.find(c => c.jid === conv.jid)?.userId;
+    if (!group && peer == null) return;
+    const path = !group ? `direct/${peer}` : former ? `room/${conv.jid.split('@')[0]}` : `group/${acc.groups.find(g => g.roomJid === conv.jid).id}`;
     try {
-      const r = await api(acc, 'DELETE', `/chat/conversations/${group ? 'group' : 'direct'}/${target}`);
+      const r = await api(acc, 'DELETE', `/chat/conversations/${path}`);
       acc.cleared[conv.jid] = Date.parse(r.clearedAt);
     } catch (e) { toast(`Sohbet silinemedi: ${e.message}`, true); return; }
     Object.assign(conv, { msgs: [], unread: 0, draft: '', readSent: null, replyTo: null, reactingTo: null });
+    if (former) delete acc.convs[conv.key];
     if (group) acc.activeGroup = null; else acc.activeChat = null;
     render();
     toast('Sohbet sizden silindi');
@@ -1034,15 +1041,17 @@
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     const pane = el('div', { class: 'pane' },
       el('div', { class: 'head' },
-        avatar(conv.title, conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : null, acc.tenantId),
-        el('div', { class: 't' }, conv.title),
+        avatar(titleOf(conv), conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : null, acc.tenantId),
+        el('div', { class: 't' }, titleOf(conv)),
         conv.type === 'chat' ? el('span', { class: 'muted' + (conv.typing ? ' typing' : ''), id: 'peerState' }, peerLabel(acc, conv)) : null,
         el('span', { class: 'muted' }, conv.jid),
         clearButton(acc, conv)),
       extra || null,
       el('div', { class: 'messages', id: 'msgs' }),
       replyBar,
-      el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));
+      isFormerGroup(acc, conv)
+        ? el('div', { class: 'composer muted' }, 'Bu grubun üyesi değilsiniz ya da grup silinmiş. Yalnız sizdeki kopya görünüyor.')
+        : el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));
     return pane;
   }
 
@@ -1139,8 +1148,25 @@
           last ? el('div', { class: 'meta preview' }, `${last.out ? 'Siz' : senderName(acc, last.who)}: ${last.body}`) : null),
         el('div', { class: 'right' },
           last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
-          conv.unread ? el('span', { class: 'badge' }, conv.unread) : null))));
+          conv.unread ? el('span', { class: 'badge' }, conv.unread) : null))),
+      ...formerRows(acc));
     box.scrollTop = scroll;
+  }
+
+  const titleOf = (conv) => conv.type === 'group' && conv.title === conv.jid ? `Eski grup (${conv.jid.slice(0, 9)}…)` : conv.title;
+
+  function formerRows(acc) {
+    const convs = formerGroups(acc).sort((a, b) => b.msgs.at(-1).ts - a.msgs.at(-1).ts);
+    if (!convs.length) return [];
+    return [el('div', { class: 'muted section' }, 'Eski gruplar'), ...convs.map(conv => {
+      const title = titleOf(conv);
+      const last = conv.msgs.at(-1);
+      return el('div', { class: 'item former' + (acc.activeGroup === conv.key ? ' active' : ''), onclick: () => openConv(acc, conv.key, 'groups') },
+        avatar(title, null, acc.tenantId),
+        el('div', { class: 'name' }, title,
+          el('div', { class: 'meta preview' }, `${last.out ? 'Siz' : senderName(acc, last.who)}: ${previewText(conv, last)}`)),
+        el('div', { class: 'right' }, el('span', { class: 'when' }, fmtWhen(last.ts))));
+    })];
   }
 
   function groupExtra(acc, conv) {

@@ -64,8 +64,9 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 | İstek | Anlamı |
 |---|---|
 | `DELETE /chat/conversations/direct/{userId}` | Birebir konuşmayı yalnız çağırandan siler. 200: `{ conversationType: "direct", conversationId, jid, clearedAt }` |
-| `DELETE /chat/conversations/group/{groupId}` | Grup konuşmasını yalnız çağırandan siler (üyelik sürer). Üye değilse 404 |
-| `GET /chat/conversations/cleared` | Çağıranın sildiği konuşmalar, aynı alanlarla |
+| `DELETE /chat/conversations/group/{groupId}` | Grup konuşmasını yalnız çağırandan siler (üyelik değişmez). Çıkarılmış üye ve silinmiş grup için de çalışır; kiracıda böyle grup yoksa 404 |
+| `DELETE /chat/conversations/room/{roomName}` | Aynısı, yalnız oda adı biliniyorsa. `roomName` = oda JID'inin `@` öncesi (`g…`). Yanıtta `conversationId` = grup kimliği |
+| `GET /chat/conversations/cleared` | Çağıranın sildiği konuşmalar, aynı alanlarla; silinmiş ve artık üye olunmayan gruplar da döner |
 
 İstemci kuralları:
 
@@ -74,6 +75,7 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 - Sunucu zaman damgası taşıyan (arşiv veya `<delay>`) ve `clearedAt`'ten eski olan her mesajı atın: silmeden önce çevrimdışı kuyruğa düşen mesaj bağlanınca yine gelir (ölçüldü). Damgasız canlı mesajı atmayın.
 - Birebir konuşmada sunucu çağıranın arşivini temizler; karşı tarafınki durur.
 - **Grupta oda arşivi ortaktır, silinmez.** Oda geçmişini sorgularken MAM `start` alanına `clearedAt` verin.
+- Eski (çıkarılmış ya da silinmiş) grubu silerken de bu istek gönderilir; yalnız yerelde silmek yetmez, mesajlar kullanıcının kendi arşivinden geri gelir. Diğer üyelerin kopyası durur. Çıkaranla birebir arşivdeki `group-removed` sinyali silinmez: `clearedAt`'ten eskiyse yok sayın.
 - Silme geri alınamaz. Ek dosyaları tek taraf silince durur; birebirde **iki taraf da** silince depodan silinir (bkz. Ekler). Grup sohbetini silmek dosya silmez.
 
 ### Ekler
