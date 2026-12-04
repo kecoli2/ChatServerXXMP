@@ -688,6 +688,7 @@
     }
     if (st.getChild('result', NS_MAM)) return;
     if (st.attrs.type === 'error') { sendFailed(acc, st); return; }
+    if (applyGroupAdded(acc, st)) return;
     if (applyChatState(acc, st)) return;
     const delayed = st.getChild('delay', NS_DELAY);
     if (applyRetract(acc, st, delayed ? Date.parse(delayed.attrs.stamp) : Date.now())) return;
@@ -1245,9 +1246,33 @@
     }
   }
 
+  async function sendGroupAdded(acc, groupId, userIds) {
+    try {
+      if (acc.status !== 'online') throw new Error('bağlı değil');
+      const d = await api(acc, 'GET', `/chat/groups/${groupId}`);
+      for (const m of d.members) {
+        if (m.userId === acc.userId || !userIds.includes(m.userId)) continue;
+        await acc.xmpp.send(xml('message', { type: 'chat', to: m.jid, id: uid() }, xml('group-added', { xmlns: NS_FORWARD, room: d.roomJid }), xml('no-store', { xmlns: NS_HINTS })));
+      }
+    } catch (e) {
+      log(acc, 'err', 'group-added: ' + (e.message || e));
+      toast('Üye eklendi ancak bildirim gönderilemedi', true);
+    }
+  }
+
+  function applyGroupAdded(acc, st) {
+    if (st.attrs.type !== 'chat' || !st.getChild('group-added', NS_FORWARD)) return false;
+    if (st.getChild('delay', NS_DELAY) || (st.attrs.from || '').split('/')[0] === acc.myBare) return true;
+    acc.groupSignal ||= setTimeout(() => { acc.groupSignal = null; refreshGroups(acc); }, 500);
+    return true;
+  }
+
   async function groupAction(acc, g, action, userId) {
     try {
-      if (action === 'add') await api(acc, 'POST', `/chat/groups/${g.id}/members`, { userIds: [userId] });
+      if (action === 'add') {
+        await api(acc, 'POST', `/chat/groups/${g.id}/members`, { userIds: [userId] });
+        await sendGroupAdded(acc, g.id, [userId]);
+      }
       else if (action === 'remove') {
         const detail = acc.groupDetail[g.id];
         const member = detail?.members.find(m => m.userId === userId);
@@ -1272,6 +1297,7 @@
           const ids = boxes.filter(b => b.cb.checked).map(b => b.c.userId);
           try {
             const g = await api(acc, 'POST', '/chat/groups', { name: name.value, memberUserIds: ids });
+            if (ids.length) await sendGroupAdded(acc, g.id, ids);
             await loadGroups(acc);
             acc.creatingGroup = false;
             await openConv(acc, 'group:' + g.roomJid, 'groups');
