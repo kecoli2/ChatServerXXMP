@@ -263,7 +263,10 @@ Tepki (XEP-0444); grupta `type="groupchat"` ve `to` = oda JID:
 - **Geçmiş:** MAM sorgusu `to="g…@conference.localhost"` ile, `with` alanı olmadan.
 - Zarflı mesajlar kullanıcının kendi arşivine de yazılır, ama grup geçmişi için **oda arşivi** esastır. `with` alanı olmadan yapılan "son yazışmalar" sorgusunda grup mesajları da bu zarfla gelir: grup listesindeki son mesajı ve sırayı buradan kurun.
 - **Çevrimdışıyken gelen zarf:** gönderim zamanı iç `message`'da değil, **dış** zarftaki `<delay xmlns="urn:xmpp:delay">` içindedir. Okunmazsa mesaj bağlanma saatiyle görünür.
-- **Üyelik değişikliği bildirilmez:** gruba eklenen, çıkarılan veya grubu silinen kullanıcıya XMPP'den haber gelmez. Grup listesini sohbet ekranı açılırken yenileyin. Üye olmayanın gönderdiği mesaj `type="error"` ile döner: kullanıcıya gösterin ve listeyi yenileyin.
+- **Üyelik değişikliği bildirilmez:** gruba eklenen, çıkarılan veya grubu silinen kullanıcıya sunucudan XMPP haberi gelmez. Grup listesini sohbet ekranı açılırken yenileyin. Üye olmayanın gönderdiği mesaj `type="error"` ile döner: kullanıcıya gösterin ve listeyi yenileyin.
+- **Çıkarma sinyali (istemci gönderir):** üyeyi çıkaran istemci, `DELETE …/members/{userId}` başarılı olduktan sonra (`userId` kendisi değilse) çıkarılanın bare JID'ine gövdesiz mesaj yollar; kendi ayrılmasında ve grup silmede gönderilmez.
+  `<message type="chat" id="<uuid>" to="t250u101@…"><group-removed xmlns="urn:repzone:chat:0" room="g…@conference.…" name="Grup adı" by="Çıkaranın adı"/><store xmlns="urn:xmpp:hints"/></message>`
+  Alıcı: yalnız `type="chat"`, kendi gönderdiğini yok sayar, `id` ile yineleneni ayıklar, grubun sahibini biliyorsa gönderen o değilse yok sayar; üyeliği ayrıca `GET /chat/groups` ile doğrular. Sinyali herhangi bir kullanıcı gönderebilir, tek başına kanıt saymayın. Ölçüldü (`poc/group-removed-probe.mjs`): push üretmez; çevrimdışı alıcı bağlanınca `<delay>` ile alır; iki tarafın arşivine de yazılır.
 - Çıkarılmış üyenin adı `GET /chat/groups/{id}` listesinde yoktur; eski mesajları için yedek bir etiket gösterin. Yeniden veya sonradan eklenen üye, oda geçmişinin tamamını görür.
 
 ### Grupta teslim ve okundu (XEP-0184 / XEP-0333)

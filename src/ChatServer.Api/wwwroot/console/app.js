@@ -1041,10 +1041,26 @@
     return bar;
   }
 
+  async function sendGroupRemoved(acc, to, room, name) {
+    try {
+      if (acc.status !== 'online') throw new Error('bağlı değil');
+      await acc.xmpp.send(xml('message', { type: 'chat', to, id: uid() }, xml('group-removed', { xmlns: NS_FORWARD, room, name, by: acc.label }), xml('store', { xmlns: NS_HINTS })));
+    } catch (e) {
+      log(acc, 'err', 'group-removed: ' + (e.message || e));
+      toast('Üye çıkarıldı ancak kendisine bildirim gönderilemedi', true);
+    }
+  }
+
   async function groupAction(acc, g, action, userId) {
     try {
       if (action === 'add') await api(acc, 'POST', `/chat/groups/${g.id}/members`, { userIds: [userId] });
-      else if (action === 'remove') await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${userId}`);
+      else if (action === 'remove') {
+        const detail = acc.groupDetail[g.id];
+        const member = detail?.members.find(m => m.userId === userId);
+        const name = detail?.name || g.name;
+        await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${userId}`);
+        if (member && userId !== acc.userId) await sendGroupRemoved(acc, member.jid, g.roomJid, name);
+      }
       else if (action === 'leave') { await api(acc, 'DELETE', `/chat/groups/${g.id}/members/${acc.userId}`); acc.activeGroup = null; }
       else if (action === 'delete') { await api(acc, 'DELETE', `/chat/groups/${g.id}`); acc.activeGroup = null; }
       await loadGroups(acc);
