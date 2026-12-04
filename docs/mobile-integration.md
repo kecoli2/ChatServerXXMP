@@ -89,6 +89,7 @@ Dosya mevcut CDN/depolamaya yüklenir, mesajda yalnızca göreli yol taşınır.
 
 - `fallback="true"`: açıklama yoktur, `body` yalnız yedek metindir ("📷", "🎬", "🎤", "📄 ad"); balonda gösterilmez. Push'ta görünebilir, dosya yolu görünmez.
 - `media` olmayan, yalnız OOB'li mesajda tür uzantıdan çıkarılır.
+- **Toplu gönderim (albüm):** her dosya yine ayrı mesajdır; aynı seçimden gelenler `media` öğesinde ortak `album="<uuid>"` taşır (tek dosyada ve iletilen mesajda boş). Aynı göndericiden art arda gelen, `album` değeri aynı resim/video mesajları tek ızgara balonda gösterilir; araya başka mesaj, geri alınan mesaj veya gün değişimi girerse grup bölünür.
 - Resim ve video küçük resmi görsel CDN'inden (`images/xs/{yol}` küçük, `images/xl/{yol}` tam); video, ses ve belge dosya deposundan okunur. Resmin yüklenen orijinali `image-raw/{yol}` içindedir; kopyalar yüklemeden birkaç dakika sonra oluşur, o ana kadar orijinali gösterin. Depodan silme orijinali ve tüm kopyaları (`xs s m l xl`) kapsar.
 - Sınırlar (istemcide): video 60 sn / 25 MB, belge 20 MB, ses 5 dk, resim en fazla 1920 px.
 

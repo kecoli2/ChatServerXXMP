@@ -278,7 +278,7 @@
   }
 
   function getConv(acc, key, init) {
-    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, reactions: new Map(), groupMarks: new Map(), replyTo: null, reactingTo: null, ...init };
+    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, reactions: new Map(), groupMarks: new Map(), replyTo: null, reactingTo: null, openAlbums: new Set(), ...init };
     return acc.convs[key];
   }
 
@@ -438,8 +438,8 @@
   function mediaOf(msg) {
     const media = msg.getChild('media', NS_FORWARD);
     if (media?.attrs.path) {
-      const { kind, path, name, mime, size, duration, thumb, fallback } = media.attrs;
-      return { kind, path, name, mime, size: Number(size) || 0, duration: Number(duration) || 0, thumb, fallback: fallback === 'true' };
+      const { kind, path, name, mime, size, duration, thumb, album, fallback } = media.attrs;
+      return { kind, path, name, mime, size: Number(size) || 0, duration: Number(duration) || 0, thumb, album, fallback: fallback === 'true' };
     }
     const url = msg.getChild('x', NS_OOB)?.getChildText('url')?.trim();
     if (!url) return null;
@@ -845,26 +845,152 @@
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     const stateOf = outStates(conv);
     const groupState = conv.type === 'group' ? groupStates(acc, conv) : null;
-    box.replaceChildren(...conv.msgs.map((m, i) => {
-      const gone = conv.type === 'chat' && isRetracted(conv, m);
-      const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
-      const gs = groupState && m.out ? groupState(i) : null;
-      const usable = !gone && !!m.id;
-      return el('div', { class: 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '') + (gone ? ' retracted' : '') },
-        conv.type === 'group' && !m.out ? el('div', { class: 'who' }, avatar(acc.names[m.who] || '?', acc.photos[m.who], acc.tenantId, { small: true }), senderName(acc, m.who)) : null,
-        m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
-        m.replyTo && !gone ? el('div', { class: 'quote' }, quoteText(acc, conv, m.replyTo)) : null,
-        m.media && !gone ? attachmentNode(acc, m.media) : null,
-        gone ? RETRACTED_TEXT : m.media?.fallback ? null : m.body,
-        usable ? reactionRow(acc, conv, m) : null,
-        usable && conv.reactingTo === m.id ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null,
-        el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,
-          gs ? el('span', { class: 'state ' + gs.cls, title: gs.title }, gs.text) : null,
-          usable ? el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki') : null,
-          usable ? el('button', { class: 'act', onclick: () => { conv.replyTo = m.id; renderReplyBar(acc, conv); $('#msgInput')?.focus(); } }, 'Yanıtla') : null,
-          st && st !== 'read' && m.id ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null));
-    }));
+    box.replaceChildren(...messageRuns(conv).map(run => run.items.length > 1
+      ? albumNode(acc, conv, run.items, stateOf, groupState)
+      : messageNode(acc, conv, run.items[0], stateOf, groupState)));
     if (stick) box.scrollTop = box.scrollHeight;
+  }
+
+  const isGone = (conv, m) => conv.type === 'chat' && isRetracted(conv, m);
+
+  function albumKey(conv, m) {
+    if (!m.media?.album || (m.media.kind !== 'image' && m.media.kind !== 'video') || isGone(conv, m)) return null;
+    return [m.out ? '' : m.who, m.out, m.media.album, new Date(m.ts).toDateString()].join('|');
+  }
+
+  function messageRuns(conv) {
+    const runs = [];
+    conv.msgs.forEach((m, i) => {
+      const key = albumKey(conv, m);
+      if (key && runs.at(-1)?.key === key) runs.at(-1).items.push({ m, i });
+      else runs.push({ key, items: [{ m, i }] });
+    });
+    return runs;
+  }
+
+  const bubbleClass = (m) => 'msg' + (m.out ? ' out' : '') + (m.hist ? ' hist' : '');
+
+  const senderLine = (acc, conv, m) => conv.type === 'group' && !m.out
+    ? el('div', { class: 'who' }, avatar(acc.names[m.who] || '?', acc.photos[m.who], acc.tenantId, { small: true }), senderName(acc, m.who)) : null;
+
+  const reactionPicker = (acc, conv, m) => m.id && conv.reactingTo === m.id
+    ? el('div', { class: 'picker' }, ...QUICK_REACTIONS.map(emoji => el('button', { onclick: () => react(acc, conv, m, emoji) }, emoji))) : null;
+
+  function messageActions(acc, conv, m, st) {
+    if (!m.id || isGone(conv, m)) return [];
+    return [
+      el('button', { class: 'act', onclick: () => { conv.reactingTo = conv.reactingTo === m.id ? null : m.id; updateMessages(acc); } }, 'Tepki'),
+      el('button', { class: 'act', onclick: () => { conv.replyTo = m.id; renderReplyBar(acc, conv); $('#msgInput')?.focus(); } }, 'Yanıtla'),
+      st && st !== 'read' ? el('button', { class: 'retract', onclick: () => retractMessage(acc, conv, m) }, 'Geri al') : null,
+    ].filter(Boolean);
+  }
+
+  function timeLine(m, st, gs, actions) {
+    return el('div', { class: 'time' }, fmtTime(m.ts) + (m.env ? ' · zarf' : ''), st ? el('span', { class: 'state ' + st }, STATES[st]) : null,
+      gs ? el('span', { class: 'state ' + gs.cls, title: gs.title }, gs.text) : null, actions);
+  }
+
+  function messageNode(acc, conv, { m, i }, stateOf, groupState) {
+    const gone = isGone(conv, m);
+    const st = conv.type === 'chat' && m.out && !gone ? stateOf(m, i) : null;
+    const gs = groupState && m.out ? groupState(i) : null;
+    const usable = !gone && !!m.id;
+    return el('div', { class: bubbleClass(m) + (gone ? ' retracted' : '') },
+      senderLine(acc, conv, m),
+      m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
+      m.replyTo && !gone ? el('div', { class: 'quote' }, quoteText(acc, conv, m.replyTo)) : null,
+      m.media && !gone ? attachmentNode(acc, m.media) : null,
+      gone ? RETRACTED_TEXT : m.media?.fallback ? null : m.body,
+      usable ? reactionRow(acc, conv, m) : null,
+      usable ? reactionPicker(acc, conv, m) : null,
+      timeLine(m, st, gs, messageActions(acc, conv, m, st)));
+  }
+
+  function albumNode(acc, conv, items, stateOf, groupState) {
+    const msgs = items.map(x => x.m);
+    const first = msgs[0], last = msgs.at(-1);
+    const key = first.id || String(first.ts);
+    const shown = conv.openAlbums.has(key) || msgs.length <= 4 ? msgs.length : 4;
+    const states = conv.type === 'chat' && first.out ? items.map(x => stateOf(x.m, x.i)) : null;
+    const weakest = states ? ['sent', 'delivered', 'read'].find(s => states.includes(s)) : null;
+    const gs = groupState && first.out ? groupState(items.at(-1).i) : null;
+    const quoted = msgs.find(m => m.replyTo);
+    const tiles = msgs.slice(0, shown).map((m, n) => {
+      const more = shown < msgs.length && n === shown - 1;
+      const open = () => { if (!more) { openViewer(acc, msgs, n); return; } conv.openAlbums.add(key); updateMessages(acc); };
+      return el('div', { class: 'tile' + (shown % 2 && n === shown - 1 ? ' wide' : '') },
+        el('button', { type: 'button', class: 'frame', onclick: open }, thumbNode(acc, m.media), more ? el('span', { class: 'more' }, `+${msgs.length - 3}`) : null),
+        more ? null : reactionRow(acc, conv, m),
+        more ? null : reactionPicker(acc, conv, m),
+        more ? null : el('div', { class: 'tile-acts' }, messageActions(acc, conv, m, states?.[n])));
+    });
+    return el('div', { class: bubbleClass(last) },
+      senderLine(acc, conv, first),
+      quoted ? el('div', { class: 'quote' }, quoteText(acc, conv, quoted.replyTo)) : null,
+      el('div', { class: 'album' }, tiles),
+      msgs.filter(m => !m.media.fallback && m.body).map(m => el('div', { class: 'caption' }, m.body)),
+      timeLine(last, weakest, gs, []));
+  }
+
+  function withRawFallback(acc, img, path, onLost) {
+    img.addEventListener('error', () => {
+      img.addEventListener('error', onLost, { once: true });
+      img.src = mediaUrl(acc, path, CDN_IMAGES_RAW);
+    }, { once: true });
+  }
+
+  function thumbNode(acc, media) {
+    const video = media.kind === 'video';
+    const path = video ? media.thumb : media.path;
+    const src = path && mediaUrl(acc, path, CDN_IMAGES + 'xs/');
+    const box = el('span', { class: 'thumb' });
+    if (src) {
+      const img = el('img', { src, alt: media.name || (video ? 'video' : 'resim'), referrerpolicy: 'no-referrer' });
+      withRawFallback(acc, img, path, () => img.replaceWith(el('span', { class: 'broken' }, video ? 'Kapak yok' : 'Dosya açılamadı')));
+      box.append(img);
+    } else box.append(el('span', { class: 'broken' }, video ? 'Video' : 'Geçersiz ek yolu'));
+    if (video) box.append(el('span', { class: 'play' }, '▶'));
+    return box;
+  }
+
+  function viewerMedia(acc, media) {
+    const video = media.kind === 'video';
+    const full = mediaUrl(acc, media.path, video ? CDN_FILES : CDN_IMAGES + 'xl/');
+    if (!full) return el('span', { class: 'broken' }, 'Geçersiz ek yolu');
+    if (video) return el('video', { controls: true, preload: 'metadata', src: full, poster: (media.thumb && mediaUrl(acc, media.thumb, CDN_IMAGES + 'xs/')) || null });
+    const img = el('img', { src: full, alt: media.name || 'resim', referrerpolicy: 'no-referrer' });
+    const anchor = el('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, img);
+    withRawFallback(acc, img, media.path, () => anchor.replaceWith(el('span', { class: 'broken' }, `Dosya açılamadı: ${media.name || media.path}`)));
+    img.addEventListener('error', () => { anchor.href = mediaUrl(acc, media.path, CDN_IMAGES_RAW); }, { once: true });
+    return anchor;
+  }
+
+  let closeViewer = () => { };
+
+  function openViewer(acc, msgs, start) {
+    closeViewer();
+    let at = start;
+    const stage = el('div', { class: 'stage' }), counter = el('span', {}), caption = el('div', { class: 'caption' });
+    const previous = el('button', { type: 'button', onclick: () => show(at - 1) }, '‹ Geri');
+    const next = el('button', { type: 'button', onclick: () => show(at + 1) }, 'İleri ›');
+    const view = el('div', { id: 'viewer', onclick: (e) => { if (e.target === view || e.target === stage) closeViewer(); } },
+      el('button', { type: 'button', class: 'close', title: 'Kapat', onclick: () => closeViewer() }, '×'),
+      stage, caption, el('div', { class: 'nav' }, previous, counter, next));
+    const keys = (e) => { if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') show(at - 1); else if (e.key === 'ArrowRight') show(at + 1); };
+    function show(n) {
+      if (n < 0 || n >= msgs.length) return;
+      at = n;
+      const m = msgs[at];
+      stage.replaceChildren(viewerMedia(acc, m.media));
+      caption.textContent = m.media.fallback ? '' : m.body || '';
+      counter.textContent = `${at + 1} / ${msgs.length}`;
+      previous.disabled = at === 0;
+      next.disabled = at === msgs.length - 1;
+    }
+    closeViewer = () => { view.remove(); document.removeEventListener('keydown', keys); closeViewer = () => { }; };
+    document.addEventListener('keydown', keys);
+    document.body.append(view);
+    show(at);
   }
 
   async function clearConversation(acc, conv) {
