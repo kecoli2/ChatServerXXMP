@@ -16,6 +16,8 @@ public static class GroupEndpoints
         g.MapPost("/{id:guid}/members", AddMembers);
         g.MapDelete("/{id:guid}/members/{userId:int}", RemoveMember);
         g.MapDelete("/{id:guid}", Delete);
+        g.MapPut("/{id:guid}/photo", SetPhoto);
+        g.MapDelete("/{id:guid}/photo", RemovePhoto);
     }
 
     private static IResult Forbidden(string error) =>
@@ -30,12 +32,12 @@ public static class GroupEndpoints
 
         var rows = await db.GroupMembers.AsNoTracking()
             .Where(m => m.TenantId == me.TenantId && m.UserId == me.UserId && m.Group.DeletedAt == null)
-            .Select(m => new { m.Group.Id, m.Group.Name, m.Group.RoomName, m.Group.OwnerUserId, Count = m.Group.Members.Count })
+            .Select(m => new { m.Group.Id, m.Group.Name, m.Group.RoomName, m.Group.OwnerUserId, m.Group.PhotoPath, Count = m.Group.Members.Count })
             .ToListAsync(ct);
 
         var muc = opt.Value.MucDomain;
         return Results.Ok(rows.Select(r => new GroupSummary(
-            r.Id, r.Name, $"{r.RoomName}@{muc}", r.OwnerUserId, r.OwnerUserId == me.UserId, r.Count)));
+            r.Id, r.Name, $"{r.RoomName}@{muc}", r.OwnerUserId, r.OwnerUserId == me.UserId, r.Count, r.PhotoPath)));
     }
 
     private static async Task<IResult> Create(
@@ -93,7 +95,7 @@ public static class GroupEndpoints
         }
 
         return Results.Created($"/chat/groups/{group.Id}",
-            new GroupSummary(group.Id, group.Name, $"{group.RoomName}@{o.MucDomain}", me.UserId, true, group.Members.Count));
+            new GroupSummary(group.Id, group.Name, $"{group.RoomName}@{o.MucDomain}", me.UserId, true, group.Members.Count, null));
     }
 
     private static async Task<IResult> Detail(
@@ -119,7 +121,8 @@ public static class GroupEndpoints
         var o = opt.Value;
         return Results.Ok(new GroupDetail(
             g.Id, g.Name, $"{g.RoomName}@{o.MucDomain}", g.OwnerUserId, g.OwnerUserId == me.UserId,
-            members.Select(m => new GroupMemberDto(m.UserId, $"{m.JidLocal}@{o.XmppDomain}", m.DisplayName, m.IsOwner)).ToList()));
+            members.Select(m => new GroupMemberDto(m.UserId, $"{m.JidLocal}@{o.XmppDomain}", m.DisplayName, m.IsOwner)).ToList(),
+            g.PhotoPath));
     }
 
     private static async Task<IResult> AddMembers(
@@ -202,7 +205,7 @@ public static class GroupEndpoints
 
     private static async Task<IResult> Delete(
         Guid id, HttpContext http, CallerResolver caller, ChatDbContext db,
-        EjabberdClient ejabberd, IOptions<ChatOptions> opt, CancellationToken ct)
+        EjabberdClient ejabberd, AttachmentCleaner cleaner, ILoggerFactory logs, IOptions<ChatOptions> opt, CancellationToken ct)
     {
         var c = await caller.ResolveAsync(http, ct);
         if (c.Error is not null) return c.Error;
@@ -214,9 +217,58 @@ public static class GroupEndpoints
         if (g.OwnerUserId != me.UserId) return Forbidden("owner_only");
 
         await ejabberd.DestroyRoomAsync(g.RoomName, opt.Value.MucDomain, ct);
+        var released = cleaner.QueueGroupPhoto(g, me.UserId);
+        g.PhotoPath = null;
         g.DeletedAt = DateTime.UtcNow;
         db.GroupMembers.RemoveRange(g.Members);
         await db.SaveChangesAsync(ct);
+        await CleanAsync(released, cleaner, logs, ct);
         return Results.NoContent();
+    }
+
+    private static Task<IResult> SetPhoto(
+        Guid id, GroupPhotoRequest req, HttpContext http, CallerResolver caller, ChatDbContext db,
+        AttachmentCleaner cleaner, ILoggerFactory logs, CancellationToken ct) =>
+        ChangePhotoAsync(id, ChatAttachmentPaths.Normalize(req.Path), http, caller, db, cleaner, logs, ct);
+
+    private static Task<IResult> RemovePhoto(
+        Guid id, HttpContext http, CallerResolver caller, ChatDbContext db,
+        AttachmentCleaner cleaner, ILoggerFactory logs, CancellationToken ct) =>
+        ChangePhotoAsync(id, null, http, caller, db, cleaner, logs, ct);
+
+    private static async Task<IResult> ChangePhotoAsync(
+        Guid id, string? path, HttpContext http, CallerResolver caller, ChatDbContext db,
+        AttachmentCleaner cleaner, ILoggerFactory logs, CancellationToken ct)
+    {
+        var c = await caller.ResolveAsync(http, ct);
+        if (c.Error is not null) return c.Error;
+        var me = c.User!;
+
+        var g = await db.Groups.Include(x => x.Members)
+            .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == me.TenantId && x.DeletedAt == null, ct);
+        if (g is null || g.Members.All(m => m.UserId != me.UserId)) return Results.NotFound();
+        if (g.OwnerUserId != me.UserId) return Forbidden("owner_only");
+        if (path is not null && !(ChatAttachmentPaths.IsOwnedByTenant(me.TenantId, path) && ChatAttachmentPaths.IsImage(path)))
+            return Results.BadRequest(new { error = "invalid_path" });
+        if (g.PhotoPath == path) return Results.NoContent();
+
+        var released = cleaner.QueueGroupPhoto(g, me.UserId);
+        g.PhotoPath = path;
+        await db.SaveChangesAsync(ct);
+        await CleanAsync(released, cleaner, logs, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task CleanAsync(List<Guid> released, AttachmentCleaner cleaner, ILoggerFactory logs, CancellationToken ct)
+    {
+        if (released.Count == 0) return;
+        try
+        {
+            await cleaner.ProcessAsync(released, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logs.CreateLogger(nameof(GroupEndpoints)).LogError(ex, "group photo cleanup failed");
+        }
     }
 }

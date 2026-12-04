@@ -40,6 +40,7 @@ public class ChatGroup
     public string Name { get; set; } = "";
     public int OwnerUserId { get; set; }
     public string RoomName { get; set; } = "";
+    public string? PhotoPath { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
     public List<GroupMember> Members { get; set; } = [];

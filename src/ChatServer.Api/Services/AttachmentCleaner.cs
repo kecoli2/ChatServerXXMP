@@ -9,6 +9,26 @@ public sealed record CdnReport(int Deleted, int Failed, int Pending, bool Config
 public sealed class AttachmentCleaner(ChatDbContext db, ICdnClient cdn, IOptions<RetentionOptions> options)
 {
     private const string Direct = "direct";
+    private const string GroupPhoto = "group-photo";
+
+    public List<Guid> QueueGroupPhoto(ChatGroup group, int userId)
+    {
+        if (group.PhotoPath is null) return [];
+        var now = DateTime.UtcNow;
+        var item = new Attachment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = group.TenantId,
+            UploaderUserId = userId,
+            Path = group.PhotoPath,
+            ConversationType = GroupPhoto,
+            ConversationId = group.Id.ToString(),
+            CreatedAt = now,
+            ExpiredAt = now
+        };
+        db.Attachments.Add(item);
+        return [item.Id];
+    }
 
     public async Task<List<Guid>> ExpireIfBothClearedAsync(int tenantId, int userId, int peerId, CancellationToken ct)
     {
@@ -56,7 +76,8 @@ public sealed class AttachmentCleaner(ChatDbContext db, ICdnClient cdn, IOptions
                 continue;
             }
 
-            if (await db.Attachments.AnyAsync(a => a.Path == path && a.ExpiredAt == null && a.DeletedAt == null, ct))
+            if (await db.Attachments.AnyAsync(a => a.Path == path && a.ExpiredAt == null && a.DeletedAt == null, ct) ||
+                await db.Groups.AnyAsync(g => g.TenantId == owner && g.PhotoPath == path && g.DeletedAt == null, ct))
             {
                 foreach (var a in group) Close(a, now, "kept_shared");
                 kept += group.Count();

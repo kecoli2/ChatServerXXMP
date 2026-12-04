@@ -98,6 +98,10 @@ namespace ChatServer.Api.Data.Migrations
                     b.Property<int>("OwnerUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PhotoPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
                     b.Property<string>("RoomName")
                         .IsRequired()
                         .HasMaxLength(64)

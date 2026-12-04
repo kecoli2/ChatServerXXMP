@@ -10,9 +10,10 @@ public record AttachmentResponse(Guid Id);
 public record CreateGroupRequest(string Name, List<int>? MemberUserIds);
 public record AddMembersRequest(List<int>? UserIds);
 public record ClearedConversationDto(string ConversationType, string ConversationId, string Jid, DateTime ClearedAt);
-public record GroupSummary(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, int MemberCount);
+public record GroupPhotoRequest(string? Path);
+public record GroupSummary(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, int MemberCount, string? PhotoPath);
 public record GroupMemberDto(int UserId, string Jid, string DisplayName, bool IsOwner);
-public record GroupDetail(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, List<GroupMemberDto> Members);
+public record GroupDetail(Guid Id, string Name, string RoomJid, int OwnerUserId, bool IsOwner, List<GroupMemberDto> Members, string? PhotoPath);
 
 public record TenantUpsert(string Name, int? RetentionDays, bool? IsActive);
 public record UserUpsert(string DisplayName, string? Role, string? PhotoPath, bool? IsActive);

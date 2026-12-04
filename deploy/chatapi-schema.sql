@@ -353,3 +353,24 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204105053_GroupPhoto'
+)
+BEGIN
+    ALTER TABLE [chat].[Groups] ADD [PhotoPath] nvarchar(1024) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261204105053_GroupPhoto'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261204105053_GroupPhoto', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

@@ -17,6 +17,8 @@
   const RETRACTED_TEXT = 'Bu mesaj geri alındı';
   const CHAT_STATES = ['composing', 'paused', 'active', 'inactive', 'gone'];
   const PAUSE_AFTER = 5000, REPEAT_COMPOSING = 20000, TYPING_EXPIRES = 60000;
+  const GROUP_PAUSE = 4000, GROUP_REPEAT = 5000, GROUP_EXPIRES = 12000;
+  const POLL_QUESTION_MAX = 250, POLL_OPTION_MAX = 100, POLL_MAX_OPTIONS = 10;
   const SHOWS = { available: 'Çevrimiçi', chat: 'Sohbete açık', away: 'Uzakta', xa: 'Uzun süre uzakta', dnd: 'Rahatsız etmeyin', offline: 'Çevrimdışı' };
   const STATES = { sent: '✓ gönderildi', delivered: '✓✓ teslim edildi', read: '✓✓ okundu' };
   const MAX_LEN = 2000;
@@ -66,7 +68,12 @@
     const url = cdnUrl(path, tenantId);
     if (url && !brokenImages.has(url)) {
       const img = el('img', { src: url, alt: '', referrerpolicy: 'no-referrer' });
-      img.addEventListener('error', () => { brokenImages.add(url); img.remove(); });
+      let raw = String(path).includes('/OperationalData/Chat/') ? CDN_IMAGES_RAW + String(path).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/') : null;
+      img.addEventListener('error', () => {
+        if (raw) { img.src = raw; raw = null; return; }
+        brokenImages.add(url);
+        img.remove();
+      });
       box.append(img);
     }
     if (dot) box.append(el('span', { class: 'dot ' + dot }));
@@ -265,6 +272,7 @@
     const conv = acc.convs[key];
     if (conv) Object.assign(conv, { title: g.name, unread: 0, loaded: false, replyTo: null, reactingTo: null });
     delete acc.groupDetail[g.id];
+    if (conv) { conv.typers.forEach(clearTimeout); conv.typers.clear(); }
     if (acc.activeGroup !== key) return;
     acc.activeGroup = null;
     toast(`${acc.label}: "${g.name}" grubunda artık değilsiniz`, true);
@@ -278,11 +286,15 @@
     const conv = viewingConv(acc);
     if (!bar || conv?.type !== 'group') return;
     const next = groupExtra(acc, conv);
-    if (next && next.dataset.sig !== bar.dataset.sig) { bar.replaceWith(next); updateMessages(acc); }
+    if (next && next.dataset.sig !== bar.dataset.sig) {
+      bar.replaceWith(next);
+      $('#paneGroups .pane .head .avatar')?.replaceWith(avatar(titleOf(conv), groupPhoto(acc, conv.jid), acc.tenantId));
+      updateMessages(acc);
+    }
   }
 
   function getConv(acc, key, init) {
-    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, reactions: new Map(), groupMarks: new Map(), replyTo: null, reactingTo: null, openAlbums: new Set(), ...init };
+    if (!acc.convs[key]) acc.convs[key] = { key, msgs: [], seen: new Set(), unread: 0, loaded: false, draft: '', deliveredIds: new Set(), readIds: new Set(), retractedIn: new Set(), retractedOut: new Set(), readSent: null, reactions: new Map(), groupMarks: new Map(), replyTo: null, reactingTo: null, openAlbums: new Set(), pollEvents: new Map(), typers: new Map(), closingPoll: null, ...init };
     return acc.convs[key];
   }
 
@@ -295,7 +307,9 @@
   }
 
   const isRetracted = (conv, m) => !!m.id && (m.out ? conv.retractedOut : conv.retractedIn).has(m.id);
-  const previewText = (conv, m) => isRetracted(conv, m) ? RETRACTED_TEXT : m.body;
+  const previewText = (conv, m) => isRetracted(conv, m) ? RETRACTED_TEXT : m.poll && conv.type === 'group' ? '📊 ' + m.poll.question : m.body;
+  const groupOf = (acc, roomJid) => acc.groups.find(g => g.roomJid === roomJid);
+  const groupPhoto = (acc, roomJid) => groupOf(acc, roomJid)?.photoPath || null;
 
   function refreshConv(acc, conv) {
     if (acc.id !== state.activeId) return;
@@ -348,6 +362,7 @@
   function applySignal(acc, msg, ts) {
     if (msg.attrs.type === 'error') return false;
     if (applyReaction(acc, msg, ts)) return true;
+    if (applyPoll(acc, msg, ts)) return true;
     return msg.attrs.type === 'groupchat' ? applyGroupMarks(acc, msg) : applyMarks(acc, msg);
   }
 
@@ -451,7 +466,180 @@
     return true;
   }
 
-  const extrasOf = (msg) => ({ markable: !!msg.getChild('markable', NS_MARKERS), replyTo: msg.getChild('reply', NS_REPLY)?.attrs.id || null, forwarded: !!msg.getChild('forward-mark', NS_FORWARD), media: mediaOf(msg) });
+  const extrasOf = (msg) => ({ markable: !!msg.getChild('markable', NS_MARKERS), replyTo: msg.getChild('reply', NS_REPLY)?.attrs.id || null, forwarded: !!msg.getChild('forward-mark', NS_FORWARD), media: mediaOf(msg), poll: pollOf(msg) });
+
+  function pollOf(msg) {
+    const node = msg.getChild('poll', NS_FORWARD);
+    if (!node) return null;
+    const question = (node.getChildText('question') || '').trim().slice(0, POLL_QUESTION_MAX);
+    const ids = new Set();
+    const options = node.getChildren('option')
+      .map(o => ({ id: o.attrs.id, text: o.text().trim().slice(0, POLL_OPTION_MAX) }))
+      .filter(o => o.id && o.text && !ids.has(o.id) && ids.add(o.id))
+      .slice(0, POLL_MAX_OPTIONS);
+    return question && options.length >= 2 ? { question, options, multiple: node.attrs.multiple === 'true' } : null;
+  }
+
+  function applyPoll(acc, msg, ts) {
+    const vote = msg.getChild('poll-vote', NS_FORWARD);
+    const node = vote || msg.getChild('poll-close', NS_FORWARD);
+    if (!node) return false;
+    const [room, nick] = (msg.attrs.from || '').split('/');
+    if (msg.attrs.type !== 'groupchat' || !nick || !node.attrs.poll) return true;
+    setPollEvent(acc, groupConv(acc, room), node.attrs.poll, nick, msg.attrs.id || String(ts), ts, vote ? vote.getChildren('choice').map(c => c.attrs.id) : null);
+    return true;
+  }
+
+  function setPollEvent(acc, conv, poll, sender, id, ts, choices) {
+    const events = conv.pollEvents.get(poll) || new Map();
+    conv.pollEvents.set(poll, events);
+    events.set(sender + ':' + id, { sender, ts, choices });
+    refreshOpen(acc, conv);
+  }
+
+  function pollState(conv, m) {
+    const events = [...(conv.pollEvents.get(m.id)?.values() || [])];
+    const closedAt = events.filter(e => !e.choices && e.sender === m.who).reduce((min, e) => Math.min(min, e.ts), Infinity);
+    const latest = new Map();
+    for (const e of events) if (e.choices && e.ts <= closedAt && !(latest.get(e.sender)?.ts > e.ts)) latest.set(e.sender, e);
+    const known = new Set(m.poll.options.map(o => o.id));
+    const votes = new Map();
+    for (const [sender, e] of latest) {
+      const picks = [...new Set(e.choices.filter(id => known.has(id)))].slice(0, m.poll.multiple ? POLL_MAX_OPTIONS : 1);
+      if (picks.length) votes.set(sender, picks);
+    }
+    return { closed: closedAt !== Infinity, votes };
+  }
+
+  async function sendPollSignal(acc, conv, name, poll, choices) {
+    if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
+    const id = uid();
+    try {
+      await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id },
+        xml(name, { xmlns: NS_FORWARD, poll }, ...(choices || []).map(c => xml('choice', { id: c }))), xml('store', { xmlns: NS_HINTS })));
+    } catch (e) { toast(`Gönderilemedi: ${e.message || e}`, true); return; }
+    setPollEvent(acc, conv, poll, acc.myLocal, id, Date.now(), choices);
+  }
+
+  function pollNode(acc, conv, m) {
+    const { closed, votes } = pollState(conv, m);
+    const mine = votes.get(acc.myLocal) || [];
+    const usable = !closed && canAct(acc, conv, m);
+    const vote = (id) => sendPollSignal(acc, conv, 'poll-vote', m.id, mine.includes(id) ? mine.filter(x => x !== id) : m.poll.multiple ? [...mine, id] : [id]);
+    const close = () => {
+      if (conv.closingPoll !== m.id) { conv.closingPoll = m.id; updateMessages(acc); return; }
+      conv.closingPoll = null;
+      sendPollSignal(acc, conv, 'poll-close', m.id, null);
+    };
+    return el('div', { class: 'poll' },
+      el('div', { class: 'q' }, '📊 ' + m.poll.question),
+      el('div', { class: 'hint' }, m.poll.multiple ? 'Birden fazla seçilebilir' : 'Tek seçim'),
+      m.poll.options.map(o => {
+        const names = [...votes].filter(([, picks]) => picks.includes(o.id)).map(([sender]) => sender === acc.myLocal ? 'Siz' : senderName(acc, sender));
+        const percent = votes.size ? Math.round(names.length * 100 / votes.size) : 0;
+        return el('button', { type: 'button', class: 'opt' + (mine.includes(o.id) ? ' mine' : ''), disabled: !usable, onclick: () => vote(o.id) },
+          el('span', { class: 'fill', style: `width:${percent}%` }),
+          el('span', { class: 'label' }, (mine.includes(o.id) ? '✓ ' : '') + o.text),
+          el('span', { class: 'num' }, `${names.length} · %${percent}`),
+          names.length ? el('span', { class: 'names' }, names.join(', ')) : null);
+      }),
+      el('div', { class: 'hint' }, `${votes.size} kişi oy verdi${closed ? ' · Anket kapatıldı' : ''}`,
+        usable && m.out && groupOf(acc, conv.jid)?.isOwner ? el('button', { class: 'act', onclick: close }, conv.closingPoll === m.id ? 'Emin misiniz?' : 'Anketi kapat') : null));
+  }
+
+  let closeModal = () => { };
+
+  function openModal(title, ...body) {
+    closeModal();
+    const view = el('div', { id: 'modal', onclick: (e) => { if (e.target === view) closeModal(); } },
+      el('div', { class: 'box' },
+        el('div', { class: 'box-head' }, el('h2', {}, title), el('button', { type: 'button', class: 'x', title: 'Kapat', onclick: () => closeModal() }, '×')),
+        body));
+    const keys = (e) => { if (e.key === 'Escape') closeModal(); };
+    closeModal = () => { view.remove(); document.removeEventListener('keydown', keys); closeModal = () => { }; };
+    document.addEventListener('keydown', keys);
+    document.body.append(view);
+  }
+
+  function openPollForm(acc, conv) {
+    const question = el('input', { id: 'pollQuestion', placeholder: 'Soru', maxlength: POLL_QUESTION_MAX });
+    const options = el('div', { id: 'pollOptions' });
+    const more = el('button', { type: 'button', class: 'secondary', onclick: () => addOption() }, 'Seçenek ekle');
+    const addOption = () => {
+      if (options.children.length >= POLL_MAX_OPTIONS) return;
+      options.append(el('input', { class: 'pollOption', placeholder: `Seçenek ${options.children.length + 1}`, maxlength: POLL_OPTION_MAX }));
+      more.hidden = options.children.length >= POLL_MAX_OPTIONS;
+    };
+    addOption();
+    addOption();
+    const multiple = el('input', { id: 'pollMultiple', type: 'checkbox', style: 'width:auto;margin:0 8px 0 0' });
+    const submit = el('button', {
+      type: 'button', onclick: async () => {
+        const q = question.value.trim();
+        const texts = [...options.children].map(i => i.value.trim()).filter(Boolean);
+        if (!q || texts.length < 2) { toast('Soru ve en az iki seçenek gerekli', true); return; }
+        if (acc.status !== 'online') { toast('Bağlı değil', true); return; }
+        const target = conv.replyTo && conv.msgs.find(m => m.id === conv.replyTo);
+        const reply = target ? [xml('reply', { xmlns: NS_REPLY, id: target.id, to: replyAuthor(acc, conv, target) })] : [];
+        conv.replyTo = null;
+        renderReplyBar(acc, conv);
+        stopComposing(acc, conv, false);
+        try {
+          await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id: uid() },
+            xml('body', {}, [`📊 ${q}`, ...texts.map(t => `- ${t}`)].join('\n')),
+            xml('poll', { xmlns: NS_FORWARD, multiple: String(multiple.checked) }, xml('question', {}, q), ...texts.map((t, i) => xml('option', { id: String(i + 1) }, t))),
+            xml('markable', { xmlns: NS_MARKERS }), ...reply));
+          closeModal();
+        } catch (e) { toast(`Anket gönderilemedi: ${e.message || e}`, true); }
+      }
+    }, 'Anketi gönder');
+    openModal('Yeni anket', question, options, more, el('label', { style: 'display:block;padding:8px 0' }, multiple, 'Birden fazla seçilebilir'), submit);
+    question.focus();
+  }
+
+  const isPhotoPath = (acc, path) => path.startsWith(`${acc.tenantId}/OperationalData/Chat/`) && IMAGE_EXT.includes(extensionOf(path));
+
+  function knownImages(acc) {
+    const seen = new Map();
+    for (const conv of Object.values(acc.convs)) {
+      for (const m of conv.msgs) {
+        if (m.media?.kind !== 'image' || isGone(conv, m)) continue;
+        const path = m.media.path.replace(/^\/+/, '');
+        if (isPhotoPath(acc, path) && !(seen.get(path) > m.ts)) seen.set(path, m.ts);
+      }
+    }
+    return [...seen].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([path]) => path);
+  }
+
+  function openPhotoPicker(acc, pick) {
+    const choose = (path) => { closeModal(); pick(path); };
+    const images = knownImages(acc);
+    const input = el('input', { id: 'photoPath', placeholder: `${acc.tenantId}/OperationalData/Chat/….jpg` });
+    openModal('Grup fotoğrafı',
+      el('div', { class: 'muted' }, 'Konsol dosya yükleyemez. Yazışmalardaki bir resmi seçin ya da yüklenmiş bir dosyanın CDN yolunu yazın.'),
+      images.length ? el('div', { class: 'photo-grid' }, images.map(path => el('button', { type: 'button', title: path, onclick: () => choose(path) }, thumbNode(acc, { kind: 'image', path }))))
+        : el('div', { class: 'muted' }, 'Yüklü yazışmalarda resim yok.'),
+      input,
+      el('button', { type: 'button', onclick: () => { const path = input.value.trim().replace(/^\/+/, ''); if (path) choose(path); } }, 'Yolu kullan'));
+  }
+
+  async function setGroupPhoto(acc, groupId, path) {
+    try {
+      if (path) await api(acc, 'PUT', `/chat/groups/${groupId}/photo`, { path });
+      else await api(acc, 'DELETE', `/chat/groups/${groupId}/photo`);
+      return true;
+    } catch (e) {
+      toast(`Grup fotoğrafı ${path ? 'ayarlanamadı' : 'kaldırılamadı'}: ${e.message}`, true);
+      return false;
+    }
+  }
+
+  async function changeGroupPhoto(acc, g, path) {
+    if (!await setGroupPhoto(acc, g.id, path)) return;
+    await sendGroupAdded(acc, g.id, null);
+    try { await loadGroups(acc); } catch (e) { toast(e.message, true); }
+    render();
+  }
 
   const extensionOf = (path) => (path.split('.').pop() || '').toLowerCase();
 
@@ -600,9 +788,10 @@
   }
 
   async function sendState(acc, conv, name) {
-    if (acc.status !== 'online') return;
+    if (acc.status !== 'online' || isFormerGroup(acc, conv)) return;
+    const attrs = conv.type === 'group' ? { type: 'groupchat', to: conv.jid } : { type: 'chat', to: conv.jid, id: uid() };
     try {
-      await acc.xmpp.send(xml('message', { type: 'chat', to: conv.jid, id: uid() }, xml(name, { xmlns: NS_STATES }), xml('no-store', { xmlns: NS_HINTS })));
+      await acc.xmpp.send(xml('message', attrs, xml(name, { xmlns: NS_STATES }), xml('no-store', { xmlns: NS_HINTS })));
     } catch (e) { log(acc, 'err', `${name}: ${e.message || e}`); }
   }
 
@@ -614,14 +803,39 @@
   }
 
   function userTyped(acc, conv, text) {
-    if (conv.type !== 'chat') return;
     if (!text.trim()) { stopComposing(acc, conv); return; }
-    if (!conv.composingSince || Date.now() - conv.composingSince > REPEAT_COMPOSING) {
+    const group = conv.type === 'group';
+    if (!conv.composingSince || Date.now() - conv.composingSince >= (group ? GROUP_REPEAT : REPEAT_COMPOSING)) {
       conv.composingSince = Date.now();
       sendState(acc, conv, 'composing');
     }
     clearTimeout(conv.pauseTimer);
-    conv.pauseTimer = setTimeout(() => stopComposing(acc, conv), PAUSE_AFTER);
+    conv.pauseTimer = setTimeout(() => stopComposing(acc, conv), group ? GROUP_PAUSE : PAUSE_AFTER);
+  }
+
+  function applyGroupTyping(acc, msg, delayed) {
+    if (msg.attrs.type !== 'groupchat' || msg.getChildText('body')) return false;
+    const name = CHAT_STATES.find(n => msg.getChild(n, NS_STATES));
+    if (!name) return false;
+    const [room, nick] = (msg.attrs.from || '').split('/');
+    if (nick && nick !== acc.myLocal && !delayed && groupOf(acc, room)) setGroupTyping(acc, groupConv(acc, room), nick, name === 'composing');
+    return true;
+  }
+
+  function setGroupTyping(acc, conv, nick, on) {
+    const had = conv.typers.has(nick);
+    clearTimeout(conv.typers.get(nick));
+    if (on) conv.typers.set(nick, setTimeout(() => setGroupTyping(acc, conv, nick, false), GROUP_EXPIRES));
+    else conv.typers.delete(nick);
+    if (had === on || acc.id !== state.activeId) return;
+    renderGroupsList(acc);
+    const label = $('#groupTyping');
+    if (label && viewingConv(acc) === conv) label.textContent = typingText(acc, conv);
+  }
+
+  function typingText(acc, conv) {
+    const names = [...conv.typers.keys()].map(nick => senderName(acc, nick));
+    return !names.length ? '' : names.length > 3 ? `${names.length} kişi yazıyor…` : `${names.join(', ')} yazıyor…`;
   }
 
   function handlePresence(acc, st) {
@@ -683,6 +897,7 @@
       const inner = mucsubMessage(st);
       if (!inner) return;
       const stamp = (inner.getChild('delay', NS_DELAY) || st.getChild('delay', NS_DELAY))?.attrs.stamp;
+      if (applyGroupTyping(acc, inner, !!stamp)) return;
       if (!applySignal(acc, inner, stamp ? Date.parse(stamp) : Date.now())) addIncoming(acc, inner, st, true);
       return;
     }
@@ -712,6 +927,7 @@
     if (msg.attrs.type === 'groupchat') {
       ensureGroupKnown(acc, bare);
       const m = groupMessage(acc, msg, { ts, keys: keysOf(msg, outer), env: envelope, stamped: !!delay });
+      if (m.who && !delay) setGroupTyping(acc, groupConv(acc, bare), m.who, false);
       if (pushMsg(acc, groupConv(acc, bare), m) && !m.out && m.markable && m.id) sendMark(acc, bare, 'received', NS_RECEIPTS, m.id, 'groupchat');
     } else {
       const { peer, m } = chatMessage(acc, msg, { ts, keys: keysOf(msg, outer), stamped: !!delay });
@@ -790,6 +1006,7 @@
     conv.replyTo = null;
     renderReplyBar(acc, conv);
     if (conv.type === 'group') {
+      stopComposing(acc, conv, false);
       await acc.xmpp.send(xml('message', { type: 'groupchat', to: conv.jid, id }, xml('body', {}, text), xml('markable', { xmlns: NS_MARKERS }), ...reply));
     } else {
       stopComposing(acc, conv, false);
@@ -947,7 +1164,7 @@
       m.forwarded && !gone ? el('div', { class: 'fwd' }, '↪ İletildi') : null,
       m.replyTo && !gone ? quoteNode(acc, conv, m.replyTo) : null,
       m.media && !gone ? attachmentNode(acc, m.media) : null,
-      gone ? RETRACTED_TEXT : m.media?.fallback ? null : m.body,
+      gone ? RETRACTED_TEXT : m.poll && conv.type === 'group' ? pollNode(acc, conv, m) : m.media?.fallback ? null : m.body,
       usable ? reactionRow(acc, conv, [m]) : null,
       usable ? reactionPicker(acc, conv, m) : null,
       timeLine(m, st, gs, [reactButton(acc, conv, m), ...messageActions(acc, conv, m, st)]));
@@ -1084,8 +1301,9 @@
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     const pane = el('div', { class: 'pane' },
       el('div', { class: 'head' },
-        avatar(titleOf(conv), conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : null, acc.tenantId),
+        avatar(titleOf(conv), conv.type === 'chat' ? acc.photos[conv.jid.split('@')[0]] : groupPhoto(acc, conv.jid), acc.tenantId),
         el('div', { class: 't' }, titleOf(conv)),
+        conv.type === 'group' ? el('span', { class: 'muted typing', id: 'groupTyping' }, typingText(acc, conv)) : null,
         conv.type === 'chat' ? el('span', { class: 'muted' + (conv.typing ? ' typing' : ''), id: 'peerState' }, peerLabel(acc, conv)) : null,
         el('span', { class: 'muted' }, conv.jid),
         clearButton(acc, conv)),
@@ -1094,7 +1312,9 @@
       replyBar,
       isFormerGroup(acc, conv)
         ? el('div', { class: 'composer muted' }, 'Bu grubun üyesi değilsiniz ya da grup silinmiş. Yalnız sizdeki kopya görünüyor.')
-        : el('div', { class: 'composer' }, input, count, el('button', { onclick: send }, 'Gönder')));
+        : el('div', { class: 'composer' }, input, count,
+          conv.type === 'group' && groupOf(acc, conv.jid)?.isOwner ? el('button', { class: 'secondary', onclick: () => openPollForm(acc, conv) }, 'Anket') : null,
+          el('button', { onclick: send }, 'Gönder')));
     return pane;
   }
 
@@ -1185,10 +1405,11 @@
         el('button', { onclick: () => { acc.creatingGroup = true; acc.activeGroup = null; render(); } }, 'Yeni grup'),
         el('button', { class: 'secondary', onclick: async () => { try { await loadGroups(acc); } catch (e) { toast(e.message, true); } } }, 'Yenile')),
       ...rows.map(({ g, conv, last }) => el('div', { class: 'item' + (acc.activeGroup === conv.key ? ' active' : ''), onclick: () => openConv(acc, conv.key, 'groups') },
-        avatar(g.name, null, acc.tenantId),
+        avatar(g.name, g.photoPath, acc.tenantId),
         el('div', { class: 'name' }, g.name,
           el('div', { class: 'meta preview' }, `${g.memberCount} üye${g.isOwner ? ' · sahibi siz' : ''}`),
-          last ? el('div', { class: 'meta preview' }, `${last.out ? 'Siz' : senderName(acc, last.who)}: ${last.body}`) : null),
+          conv.typers.size ? el('div', { class: 'meta preview typing' }, typingText(acc, conv))
+            : last ? el('div', { class: 'meta preview' }, `${last.out ? 'Siz' : senderName(acc, last.who)}: ${previewText(conv, last)}`) : null),
         el('div', { class: 'right' },
           last ? el('span', { class: 'when' }, fmtWhen(last.ts)) : null,
           conv.unread ? el('span', { class: 'badge' }, conv.unread) : null))),
@@ -1219,7 +1440,7 @@
     const members = d ? d.members : [];
     const inGroup = new Set(members.map(m => m.userId));
     const candidates = g.isOwner ? acc.contacts.filter(c => !inGroup.has(c.userId)) : [];
-    const sig = JSON.stringify([g.id, g.isOwner, members.map(m => [m.userId, m.displayName]), candidates.map(c => c.userId)]);
+    const sig = JSON.stringify([g.id, g.isOwner, g.photoPath, members.map(m => [m.userId, m.displayName]), candidates.map(c => c.userId)]);
     const bar = el('div', { class: 'members', id: 'memberBar', 'data-sig': sig }, el('span', { class: 'muted' }, 'Üyeler:'),
       ...members.map(m => el('span', { class: 'chip' },
         avatar(m.displayName, acc.photos[m.jid.split('@')[0]], acc.tenantId, { small: true }), m.displayName + (m.isOwner ? ' (sahip)' : ''),
@@ -1229,6 +1450,8 @@
         const sel = el('select', { style: 'width:auto;margin:0' }, ...candidates.map(c => el('option', { value: c.userId }, c.displayName)));
         bar.append(sel, el('button', { class: 'secondary', onclick: () => groupAction(acc, g, 'add', Number(sel.value)) }, 'Ekle'));
       }
+      bar.append(el('button', { class: 'secondary', onclick: () => openPhotoPicker(acc, path => changeGroupPhoto(acc, g, path)) }, g.photoPath ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'));
+      if (g.photoPath) bar.append(el('button', { class: 'secondary', onclick: () => changeGroupPhoto(acc, g, null) }, 'Fotoğrafı kaldır'));
       bar.append(el('button', { class: 'danger', onclick: () => confirm('Grup silinsin mi?') && groupAction(acc, g, 'delete') }, 'Grubu sil'));
     } else {
       bar.append(el('button', { class: 'danger', onclick: () => groupAction(acc, g, 'leave') }, 'Ayrıl'));
@@ -1251,12 +1474,12 @@
       if (acc.status !== 'online') throw new Error('bağlı değil');
       const d = await api(acc, 'GET', `/chat/groups/${groupId}`);
       for (const m of d.members) {
-        if (m.userId === acc.userId || !userIds.includes(m.userId)) continue;
+        if (m.userId === acc.userId || (userIds && !userIds.includes(m.userId))) continue;
         await acc.xmpp.send(xml('message', { type: 'chat', to: m.jid, id: uid() }, xml('group-added', { xmlns: NS_FORWARD, room: d.roomJid }), xml('no-store', { xmlns: NS_HINTS })));
       }
     } catch (e) {
       log(acc, 'err', 'group-added: ' + (e.message || e));
-      toast('Üye eklendi ancak bildirim gönderilemedi', true);
+      toast('İşlem yapıldı ancak üyelere bildirim gönderilemedi', true);
     }
   }
 
@@ -1290,13 +1513,25 @@
   function renderCreateGroup(acc) {
     const name = el('input', { placeholder: 'Grup adı', maxlength: 100 });
     const boxes = acc.contacts.map(c => ({ c, cb: el('input', { type: 'checkbox', style: 'width:auto;margin:0 8px 0 0' }) }));
-    return el('div', { class: 'form' }, el('h2', {}, 'Yeni grup'), name,
+    let photo = null;
+    const photoRow = el('div', { class: 'photo-row' });
+    const showPhoto = (path) => {
+      photo = path;
+      photoRow.replaceChildren(...[
+        avatar(name.value || 'Grup', path, acc.tenantId),
+        el('button', { type: 'button', class: 'secondary', onclick: () => openPhotoPicker(acc, showPhoto) }, path ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'),
+        path ? el('button', { type: 'button', class: 'secondary', onclick: () => showPhoto(null) }, 'Fotoğrafı kaldır') : null,
+      ].filter(Boolean));
+    };
+    showPhoto(null);
+    return el('div', { class: 'form' }, el('h2', {}, 'Yeni grup'), name, photoRow,
       el('div', {}, ...boxes.map(({ c, cb }) => el('label', { style: 'display:block;padding:3px 0' }, cb, c.displayName))),
       el('button', {
         onclick: async () => {
           const ids = boxes.filter(b => b.cb.checked).map(b => b.c.userId);
           try {
             const g = await api(acc, 'POST', '/chat/groups', { name: name.value, memberUserIds: ids });
+            if (photo) await setGroupPhoto(acc, g.id, photo);
             if (ids.length) await sendGroupAdded(acc, g.id, ids);
             await loadGroups(acc);
             acc.creatingGroup = false;

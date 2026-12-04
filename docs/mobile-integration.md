@@ -59,12 +59,16 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 
 | İstek | Anlamı |
 |---|---|
-| `GET /chat/groups` | `[{ id, name, roomJid, ownerUserId, isOwner, memberCount }]` |
+| `GET /chat/groups` | `[{ id, name, roomJid, ownerUserId, isOwner, memberCount, photoPath }]` |
 | `POST /chat/groups` `{ name, memberUserIds }` | Grup oluşturur (201). Üyeler yalnızca kişi listesinden seçilebilir |
-| `GET /chat/groups/{id}` | `{ id, name, roomJid, ownerUserId, isOwner, members: [{ userId, jid, displayName, isOwner }] }` |
+| `GET /chat/groups/{id}` | `{ id, name, roomJid, ownerUserId, isOwner, members: [{ userId, jid, displayName, isOwner }], photoPath }` |
 | `POST /chat/groups/{id}/members` `{ userIds }` | Üye ekler (yalnızca sahip) |
 | `DELETE /chat/groups/{id}/members/{userId}` | Üyeyi çıkarır (sahip) veya kendini çıkarır (`userId` = kendi kimliği). Sahip ayrılamaz (409) |
 | `DELETE /chat/groups/{id}` | Grubu siler (yalnızca sahip) |
+| `PUT /chat/groups/{id}/photo` `{ path }` | Grup fotoğrafını ayarlar veya değiştirir (yalnızca sahip), 204 |
+| `DELETE /chat/groups/{id}/photo` | Fotoğrafı kaldırır (yalnızca sahip), 204 |
+
+**Grup fotoğrafı:** istemci resmi sıkıştırıp görsel container'ına yükler, sonra `PUT` çağırır; `POST /chat/attachments` **çağırmaz** (fotoğraf sohbet eki değildir, "sohbeti sil" ve saklama süresi silmez). Yol kuralı ek kaydındakiyle aynıdır, yalnız resim uzantıları (400 `invalid_path`). Fotoğraf değişince, kaldırılınca veya grup silinince eski dosya orijinali ve kopyalarıyla depodan silinir (silme moduna göre); aynı dosya hâlâ kayıtlı bir ek ya da başka bir grubun fotoğrafıysa durur. Her yüklemede yeni dosya adı kullanın. Başarılı `PUT`/`DELETE` sonrası diğer üyelerin her birine `group-added` sinyali yollayın (bölüm 5). Kopyalar birkaç dakika sonra oluştuğu için o ana kadar `image-raw/{yol}` gösterin.
 
 ### Konuşmayı silme (yalnız silende)
 
@@ -221,7 +225,7 @@ Sonuçlar `<message><result queryid="q1" id="..."><forwarded><delay stamp="..."/
 - **Sunucu asıl mesajı iki tarafın arşivinden de siler** (ölçüldü). Geçmiş sorgusunda yalnız geri alma kaydı gelir: asıl mesaj bulunamasa da bu kayıttan "geri alındı" balonu üretin ve yerel depodaki metni silin.
 - **Yalnız yazar geri alabilir (sunucu zorlar).** Başkasının mesajını hedefleyen geri alma iletilmez ve arşive dokunmaz; gönderene `type="error"` (`not-allowed`) döner. Bunu hata olarak işleyin, mesajı yerelde silmeyin. Denetim `ejabberd/modules/mod_retract_guard.erl` içindedir (ejabberd'nin kendisi göndereni doğrulamaz). Karşı tarafa daha önce **aynı kimlikle** mesaj göndermiş biri o kimliğin geri alınmasını engelleyebilir; mesaj kimliklerini rastgele UUID üretin.
 
-### Yazıyor bilgisi (XEP-0085, yalnız 1:1)
+### Yazıyor bilgisi (XEP-0085, 1:1; grup için bölüm 5)
 
 ```xml
 <message type="chat" to="t7u201@localhost" id="<uuid>">
@@ -291,6 +295,40 @@ Tepki (XEP-0444); grupta `type="groupchat"` ve `to` = oda JID:
 - `displayed` (ve konsolda `received`) o mesaja **kadar** olan mesajları kapsar. "Okundu n/m" için m = üye sayısı − 1.
 - Ölçüldü (`poc/group-signals-probe.mjs`, 18/18): odaya katılmadan gönderilen gövdesiz `reactions`, `received`, `displayed` tüm abonelere iletilir, `store` ile oda arşivinde ve abonenin kendi arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir ve push üretmez.
 - Bu işaretler arşiv sayfasında yer tutar: grup geçmişinde sayfa boyutunu geniş tutun veya mesaj sayısı yetene kadar geriye sayfalayın.
+
+### Grupta yazıyor bilgisi (XEP-0085)
+
+`<message type="groupchat" to="ODA"><composing xmlns="http://jabber.org/protocol/chatstates"/><no-store xmlns="urn:xmpp:hints"/></message>` (boşta kalınca `<paused/>`).
+
+- Gönderim: yazarken en sık 5 sn'de bir `composing`, 4 sn boşta kalınca `paused`; mesaj gönderince ayrıca bir şey yollamayın.
+- Alım: `pubsub#event` zarfıyla gelir; kim olduğu iç `message`'ın `from` kaynağıdır (`oda/nick`). Kendi sinyalinizi yok sayın; `paused` gelince, o kişiden mesaj gelince veya zaman aşımında (konsolda 12 sn) göstergeyi kaldırın; `<delay>` taşıyanı dikkate almayın.
+- Ölçüldü (`poc/group-live-probe.mjs`): odaya katılmadan gönderilen sinyal tüm abonelere birer kez ulaşır (gönderen yankı alır); push üretmez; çevrimdışı kuyruğa, oda ve abone arşivine yazılmaz.
+
+### Grup anketi (`urn:repzone:chat:0`)
+
+Yalnız grupta; "yalnız sahip açar ve kapatır" istemci kuralıdır, sunucu denetlemez.
+
+```xml
+<message type="groupchat" to="ODA" id="<uuid>">
+  <body>📊 Soru
+- Seçenek 1
+- Seçenek 2</body>
+  <poll xmlns="urn:repzone:chat:0" multiple="false">
+    <question>Soru</question>
+    <option id="1">Seçenek 1</option>
+    <option id="2">Seçenek 2</option>
+  </poll>
+  <markable xmlns="urn:xmpp:chat-markers:0"/>
+</message>
+```
+
+- Soru 1-250 karakter, 2-10 seçenek, her biri 1-100 karakter. `body` eski istemci ve push için yedek metindir; `poll` varsa ayrıca gösterilmez. Yanıt eklenebilir, iletme kapalıdır.
+- Oy (gövdesiz): `<message type="groupchat" to="ODA" id="<uuid>"><poll-vote xmlns="urn:repzone:chat:0" poll="ANKET-MESAJ-ID"><choice id="2"/></poll-vote><store xmlns="urn:xmpp:hints"/></message>`. Her gönderim kişinin o anketteki seçimlerinin tamamıdır (`choice` yoksa oy geri alınmış); kişi başına en yeni zamanlı olan geçerlidir; tek seçimlide ilk `choice`; bilinmeyen kimlik yok sayılır.
+- Kapatma (gövdesiz): aynı biçimde `<poll-close xmlns="urn:repzone:chat:0" poll="ANKET-MESAJ-ID"/>`. Yalnız anketi gönderenden gelirse geçerlidir; kapanıştan sonraki zamanlı oylar sayılmaz (kişinin kapanıştan önceki son oyu kalır). Yeniden açma yoktur.
+- Zaman: arşiv veya `<delay>` damgası; damgasız canlı sinyalde alınış anı.
+- Ölçüldü (`poc/group-live-probe.mjs`, 22/22): oy ve kapatma tüm abonelere ulaşır, oda ve abone arşivinde saklanır, çevrimdışı aboneye bağlanınca teslim edilir, push üretmez; anket mesajı (gövdeli) push üretir.
+- Oy ve kapatma da arşiv sayfasında yer tutar: anket sonucu için o anketten sonrasını eksiksiz okuyun.
+- Test konsolu dosya yükleyemez: grup fotoğrafını yazışmalardaki bir resimden seçer veya CDN yolu elle yazılır.
 
 ## 6. Push bildirimi (FCM)
 

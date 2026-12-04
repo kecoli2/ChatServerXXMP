@@ -54,6 +54,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.RoomName).HasMaxLength(64);
+            e.Property(x => x.PhotoPath).HasMaxLength(1024);
             e.HasIndex(x => x.RoomName).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.DeletedAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);
