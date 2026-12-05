@@ -50,7 +50,7 @@ Kişiler Repzone'daki ekip bilgisinden otomatik üretilir. Mobil ayrıca bir şe
 
 `representativeId` sesli arama gibi ana Repzone sunucusuna giden işlemler içindir; Chat API kendisi kullanmaz.
 
-- Kaynak: kişinin kendi token'ındaki `RepresentativeId` claim'i (her Chat API isteğinde güncellenir) ve `Auth/Info/Team` yanıtındaki `RepresentativeId` alanı. `0` veya eksik değer "bilinmiyor" sayılır ve bilinen değeri silmez.
+- Kaynak: kişinin kendi token'ındaki `RepresentativeId` claim'i (her Chat API isteğinde güncellenir) ve `Auth/Info/ChatMember` yanıtındaki `RepresentativeId` alanı. `0` veya eksik değer "bilinmiyor" sayılır ve bilinen değeri silmez.
 - `null` olduğu durumlar: kişinin temsilci kaydı yoksa (iki kaynakta da `0`/yok); Team yanıtında alan gelmiyor ve kişi sohbete hiç girmemişse; alan eklenmeden önce oluşmuş kayıtlarda, kişi yeniden istek atana veya onu ekibinde gören biri rehberini yenileyene kadar. `null` ise arama düğmesini göstermeyin.
 - Ters yönlü kişi (temsilcinin gördüğü amir): değer amirin kendi token'ından gelir.
 - Değer sonradan dolabilir; kişi listesini yenilediğinizde güncelleyin.
@@ -376,7 +376,7 @@ Yalnız grupta; "yalnız sahip açar ve kapatır" istemci kuralıdır, sunucu de
 
 ## 9. Açık konular
 
-- **Temsilci → amir kişisi:** kişi kaynağı Repzone `Auth/Info/Team` ucudur. Temsilciler için bu uç boş dönerse, temsilci amirini ancak amir sohbete en az bir kez girdiğinde görür. Gerekirse ek bir kaynak (örn. token'daki `OwnerUserId`) eklenebilir.
+- **Temsilci → amir kişisi:** kişi kaynağı Repzone `Auth/Info/ChatMember` ucudur. Temsilciler için bu uç boş dönerse, temsilci amirini ancak amir sohbete en az bir kez girdiğinde görür. Gerekirse ek bir kaynak (örn. token'daki `OwnerUserId`) eklenebilir.
 - **İptal edilmiş token'lar:** Repzone şifre değişiminde eski token'ları düşürür, Chat API yalnızca imza ve süreye bakar. Token süresi dolana kadar (30 gün) geçerli kalır. Üretimde Repzone'a geçerlilik sorusu eklenebilir.
 - **Gönderen adı (grup push):** ejabberd bildirimde yalnızca oda JID'ini iletir, başlıkta grup adı vardır.
 - **Görsel mesaj biçimi:** XEP-0066 önerilir, henüz sunucuda zorlanmıyor.

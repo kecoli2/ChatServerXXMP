@@ -59,7 +59,7 @@ const server = http.createServer((req, res) => {
       });
     }
 
-    if (req.method === "GET" && path === "/api/Auth/Info/Team") {
+    if (req.method === "GET" && path === "/api/Auth/Info/ChatMember") {
       const claims = verify(req.headers.authorization);
       if (!claims) return send(res, 401, { Message: "unauthorized" });
       const me = byId(Number(claims.UserId));

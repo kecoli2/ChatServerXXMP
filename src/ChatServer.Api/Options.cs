@@ -17,7 +17,7 @@ public sealed class RepzoneApiOptions
 {
     public string? BaseUrl { get; set; }
     public string LoginPath { get; set; } = "/api/Auth/Login";
-    public string TeamPath { get; set; } = "/api/Auth/Info/Team";
+    public string TeamPath { get; set; } = "/api/Auth/Info/ChatMember";
     public int CacheMinutes { get; set; } = 5;
     public bool AutoProvision { get; set; }
     public int PlatformHeader { get; set; }

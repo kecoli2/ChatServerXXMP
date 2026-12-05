@@ -81,7 +81,7 @@ Tüm istemci sözleşmesi: [docs/mobile-integration.md](docs/mobile-integration.
 
 ## Kişiler ve kullanıcılar (Repzone API)
 
-Kimin kiminle yazabileceği Repzone API'sinden gelir. Chat API, istek sahibinin kendi token'ıyla `RepzoneApi:TeamPath` (varsayılan `/api/Auth/Info/Team`) ucunu çağırır, dönen ekip üyelerini kullanıcı olarak oluşturur ve karşılıklı kişi kuralları üretir (`RepzoneApi:CacheMinutes` kadar önbellek; `GET /chat/contacts?refresh=true` atlar). Kullanıcı ve tenant ilk istekte otomatik hazırlanır (`RepzoneApi:AutoProvision`), görünen ad, rol ve fotoğraf token claim'lerinden (`FullName`, `Role`, `PhotoPath`) güncellenir. Yönetici (`/admin`) kuralları ek olarak tanımlanabilir ve senkronla silinmez.
+Kimin kiminle yazabileceği Repzone API'sinden gelir. Chat API, istek sahibinin kendi token'ıyla `RepzoneApi:TeamPath` (varsayılan `/api/Auth/Info/ChatMember`) ucunu çağırır, dönen ekip üyelerini kullanıcı olarak oluşturur ve karşılıklı kişi kuralları üretir (`RepzoneApi:CacheMinutes` kadar önbellek; `GET /chat/contacts?refresh=true` atlar). Kullanıcı ve tenant ilk istekte otomatik hazırlanır (`RepzoneApi:AutoProvision`), görünen ad, rol ve fotoğraf token claim'lerinden (`FullName`, `Role`, `PhotoPath`) güncellenir. Yönetici (`/admin`) kuralları ek olarak tanımlanabilir ve senkronla silinmez.
 
 | Ayar (compose ortam değişkeni) | Anlamı |
 |---|---|
