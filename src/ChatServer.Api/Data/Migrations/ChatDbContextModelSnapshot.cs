@@ -57,8 +57,8 @@ namespace ChatServer.Api.Data.Migrations
 
                     b.Property<string>("Path")
                         .IsRequired()
-                        .HasMaxLength(1024)
-                        .HasColumnType("nvarchar(1024)");
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
 
                     b.Property<long?>("SizeBytes")
                         .HasColumnType("bigint");
@@ -70,6 +70,8 @@ namespace ChatServer.Api.Data.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Path");
 
                     b.HasIndex("ExpiredAt", "DeletedAt");
 

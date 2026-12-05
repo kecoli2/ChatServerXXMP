@@ -73,10 +73,11 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
         {
             e.ToTable("Attachments");
             e.HasKey(x => x.Id);
-            e.Property(x => x.Path).HasMaxLength(1024);
+            e.Property(x => x.Path).HasMaxLength(400);
             e.Property(x => x.ConversationType).HasMaxLength(16);
             e.Property(x => x.ConversationId).HasMaxLength(64);
             e.Property(x => x.LastError).HasMaxLength(500);
+            e.HasIndex(x => x.Path);
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasIndex(x => new { x.ExpiredAt, x.DeletedAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);

@@ -374,3 +374,38 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205162503_AttachmentPathIndex'
+)
+BEGIN
+    DECLARE @var1 nvarchar(max);
+    SELECT @var1 = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[chat].[Attachments]') AND [c].[name] = N'Path');
+    IF @var1 IS NOT NULL EXEC(N'ALTER TABLE [chat].[Attachments] DROP CONSTRAINT ' + @var1 + ';');
+    ALTER TABLE [chat].[Attachments] ALTER COLUMN [Path] nvarchar(400) NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205162503_AttachmentPathIndex'
+)
+BEGIN
+    CREATE INDEX [IX_Attachments_Path] ON [chat].[Attachments] ([Path]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205162503_AttachmentPathIndex'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261205162503_AttachmentPathIndex', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

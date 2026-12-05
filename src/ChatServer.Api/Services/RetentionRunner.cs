@@ -60,9 +60,10 @@ public sealed class RetentionRunner(
         var cutoffMicros = (cutoff - DateTime.UnixEpoch).Ticks / 10;
         var batch = retention.Value.BatchSize;
 
-        var userMessages = await ExecuteBatchedAsync(conn, "archive", "id",
-            "username LIKE @pattern AND \"timestamp\" < @cutoff",
-            p => { p.AddWithValue("@pattern", $"t{tenant.Id}u%"); p.AddWithValue("@cutoff", cutoffMicros); },
+        var host = chat.Value.XmppDomain;
+        var userMessages = await ExecuteBatchedAsync(conn, "archive",
+            "server_host = @host AND username LIKE @pattern AND \"timestamp\" < @cutoff",
+            p => { p.AddWithValue("@host", host); p.AddWithValue("@pattern", $"t{tenant.Id}u%"); p.AddWithValue("@cutoff", cutoffMicros); },
             batch, dryRun, ct);
 
         var muc = chat.Value.MucDomain;
@@ -73,19 +74,20 @@ public sealed class RetentionRunner(
         {
             var names = chunk.Select(r => $"{r}@{muc}").ToArray();
             var inList = string.Join(",", names.Select((_, i) => $"@r{i}"));
-            groupMessages += await ExecuteBatchedAsync(conn, "archive", "id",
-                $"username IN ({inList}) AND \"timestamp\" < @cutoff",
+            groupMessages += await ExecuteBatchedAsync(conn, "archive",
+                $"server_host = @host AND username IN ({inList}) AND \"timestamp\" < @cutoff",
                 p =>
                 {
+                    p.AddWithValue("@host", host);
                     for (var i = 0; i < names.Length; i++) p.AddWithValue($"@r{i}", names[i]);
                     p.AddWithValue("@cutoff", cutoffMicros);
                 },
                 batch, dryRun, ct);
         }
 
-        var offline = await ExecuteBatchedAsync(conn, "spool", "seq",
-            "username LIKE @pattern AND created_at < now() - make_interval(days => @days)",
-            p => { p.AddWithValue("@pattern", $"t{tenant.Id}u%"); p.AddWithValue("@days", tenant.RetentionDays); },
+        var offline = await ExecuteBatchedAsync(conn, "spool",
+            "server_host = @host AND username LIKE @pattern AND created_at < now() - make_interval(days => @days)",
+            p => { p.AddWithValue("@host", host); p.AddWithValue("@pattern", $"t{tenant.Id}u%"); p.AddWithValue("@days", tenant.RetentionDays); },
             batch, dryRun, ct);
 
         var expiredQuery = db.Attachments.Where(a =>
@@ -104,7 +106,7 @@ public sealed class RetentionRunner(
     }
 
     private static async Task<int> ExecuteBatchedAsync(
-        NpgsqlConnection conn, string table, string keyColumn, string where,
+        NpgsqlConnection conn, string table, string where,
         Action<NpgsqlParameterCollection> addParams, int batch, bool dryRun, CancellationToken ct)
     {
         if (dryRun)
@@ -118,7 +120,7 @@ public sealed class RetentionRunner(
         while (true)
         {
             await using var del = new NpgsqlCommand(
-                $"DELETE FROM {table} WHERE {keyColumn} IN (SELECT {keyColumn} FROM {table} WHERE {where} LIMIT @batch)", conn);
+                $"DELETE FROM {table} WHERE ctid = ANY(ARRAY(SELECT ctid FROM {table} WHERE {where} LIMIT @batch))", conn);
             del.Parameters.AddWithValue("@batch", batch);
             addParams(del.Parameters);
             var affected = await del.ExecuteNonQueryAsync(ct);
