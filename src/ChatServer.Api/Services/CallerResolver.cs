@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 
 namespace ChatServer.Api.Services;
 
-public readonly record struct CallerResult(ChatUser? User, IResult? Error);
+public readonly record struct CallerResult(ChatUser? User, IResult? Error, Tenant? Tenant = null);
 
 public sealed class CallerResolver(
     ChatDbContext db, IOptions<RepzoneAuthOptions> auth, IOptions<RepzoneApiOptions> api,
@@ -37,12 +37,12 @@ public sealed class CallerResolver(
             }
         }
 
-        if (user is null || tenant is null || !user.IsActive || !tenant.IsActive) return NotEnabled;
+        if (user is null || tenant is null || !user.IsActive || user.BlockedAt is not null || !tenant.IsActive) return NotEnabled;
 
         var bearer = http.Request.Headers.Authorization.ToString();
         bearer = bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? bearer[7..].Trim() : null!;
         await directory.SyncAsync(user, bearer, refreshContacts, ct);
-        return new CallerResult(user, null);
+        return new CallerResult(user, null, tenant);
     }
 
     private async Task<(Tenant? Tenant, ChatUser? User)> LoadOrProvisionAsync(
@@ -136,6 +136,6 @@ public static class ContactQueries
         from r in db.ContactRules
         where r.TenantId == tenantId && r.UserId == userId
         join u in db.Users on new { r.TenantId, UserId = r.ContactUserId } equals new { u.TenantId, u.UserId }
-        where u.IsActive
+        where u.IsActive && u.BlockedAt == null
         select u;
 }

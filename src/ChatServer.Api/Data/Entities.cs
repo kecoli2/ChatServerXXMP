@@ -6,6 +6,12 @@ public class Tenant
     public string Name { get; set; } = "";
     public int RetentionDays { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool GroupsEnabled { get; set; } = true;
+    /// <summary>null: Chat:MaxGroupMembers.</summary>
+    public int? MaxGroupMembers { get; set; }
+    public bool AttachmentsEnabled { get; set; } = true;
+    /// <summary>null: sınır yok.</summary>
+    public int? MaxAttachmentMb { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -21,6 +27,9 @@ public class ChatUser
     public int? RepresentativeId { get; set; }
     public bool IsActive { get; set; } = true;
     public bool XmppRegistered { get; set; }
+    /// <summary>Yönetici engelledi: sohbete giremez, ejabberd hesabı ban'lı (ban_account).</summary>
+    public DateTime? BlockedAt { get; set; }
+    public string? BlockedReason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

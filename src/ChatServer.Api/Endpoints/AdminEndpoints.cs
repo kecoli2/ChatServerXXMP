@@ -15,12 +15,12 @@ public static class AdminEndpoints
         g.MapPut("/tenants/{tenantId:int}", UpsertTenant);
         g.MapGet("/tenants/{tenantId:int}", GetTenant);
         g.MapPut("/tenants/{tenantId:int}/users/{userId:int}", UpsertUser);
-        g.MapGet("/tenants/{tenantId:int}/users", ListUsers);
         g.MapPut("/tenants/{tenantId:int}/users/{userId:int}/contacts", ReplaceContacts);
         g.MapGet("/tenants/{tenantId:int}/users/{userId:int}/contacts", GetContacts);
         g.MapPost("/retention/run", RunRetention);
         g.MapPost("/groups/sync-subscriptions", SyncSubscriptions);
         g.MapPost("/push/check", async (FcmPushSender fcm, CancellationToken ct) => Results.Ok(await fcm.CheckAsync(ct)));
+        TenantAdminEndpoints.Map(g);
     }
 
     private static async Task<IResult> RunRetention(RetentionRunner runner, bool? dryRun, int? tenantId, CancellationToken ct) =>
@@ -140,16 +140,6 @@ public static class AdminEndpoints
         u.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { u.TenantId, u.UserId, u.JidLocal, u.DisplayName, u.Role, u.IsActive });
-    }
-
-    private static async Task<IResult> ListUsers(int tenantId, ChatDbContext db, CancellationToken ct)
-    {
-        var rows = await db.Users.AsNoTracking()
-            .Where(u => u.TenantId == tenantId)
-            .OrderBy(u => u.DisplayName)
-            .Select(u => new { u.UserId, u.JidLocal, u.DisplayName, u.Role, u.IsActive, u.XmppRegistered })
-            .ToListAsync(ct);
-        return Results.Ok(rows);
     }
 
     private static async Task<IResult> ReplaceContacts(

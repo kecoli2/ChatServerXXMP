@@ -25,6 +25,8 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.GroupsEnabled).HasDefaultValue(true);
+            e.Property(x => x.AttachmentsEnabled).HasDefaultValue(true);
         });
 
         b.Entity<ChatUser>(e =>
@@ -36,6 +38,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.Property(x => x.DisplayName).HasMaxLength(200);
             e.Property(x => x.Role).HasMaxLength(50);
             e.Property(x => x.PhotoPath).HasMaxLength(1024);
+            e.Property(x => x.BlockedReason).HasMaxLength(500);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);
         });
 

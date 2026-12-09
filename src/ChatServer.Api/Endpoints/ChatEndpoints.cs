@@ -13,6 +13,15 @@ public static class ChatEndpoints
         g.MapPost("/session", Session).RequireRateLimiting("session");
         g.MapGet("/contacts", Contacts);
         g.MapPost("/attachments", RegisterAttachment);
+        g.MapGet("/settings", Settings);
+    }
+
+    private static async Task<IResult> Settings(
+        HttpContext http, CallerResolver caller, IOptions<ChatOptions> chat, CancellationToken ct)
+    {
+        var c = await caller.ResolveAsync(http, ct);
+        if (c.Error is not null) return c.Error;
+        return Results.Ok(TenantRules.ToSettings(c.Tenant!, chat.Value));
     }
 
     private static async Task<IResult> Session(
@@ -36,7 +45,8 @@ public static class ChatEndpoints
 
         var jid = $"{me.JidLocal}@{o.XmppDomain}";
         var (token, expiresAt) = tokens.Issue(jid);
-        return Results.Ok(new SessionResponse(jid, token, expiresAt, o.WebSocketUrl, o.XmppDomain, o.MucDomain, o.XmppHost, o.XmppPort));
+        return Results.Ok(new SessionResponse(jid, token, expiresAt, o.WebSocketUrl, o.XmppDomain, o.MucDomain, o.XmppHost, o.XmppPort,
+            TenantRules.ToSettings(c.Tenant!, o)));
     }
 
     private static async Task<IResult> Contacts(
@@ -73,6 +83,11 @@ public static class ChatEndpoints
             return Results.BadRequest(new { error = "invalid_path" });
         if (req.SizeBytes is < 0)
             return Results.BadRequest(new { error = "invalid_size" });
+        var tenant = c.Tenant!;
+        if (!tenant.AttachmentsEnabled)
+            return Results.Json(new { error = "attachments_disabled" }, statusCode: StatusCodes.Status403Forbidden);
+        if (tenant.MaxAttachmentMb is { } maxMb && req.SizeBytes > maxMb * 1024L * 1024L)
+            return Results.BadRequest(new { error = "attachment_too_large", maxMb });
 
         string conversationId;
         switch (req.ConversationType)

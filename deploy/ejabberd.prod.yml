@@ -159,3 +159,4 @@ modules:
   mod_muc_admin: {}
   mod_http_api: {}
   mod_admin_extra: {}
+  mod_private: {}

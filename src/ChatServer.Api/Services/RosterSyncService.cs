@@ -42,7 +42,7 @@ public sealed class RosterSyncService(
             from r in db.ContactRules.AsNoTracking()
             where r.TenantId == me.TenantId && r.ContactUserId == me.UserId
             join u in db.Users on new { r.TenantId, r.UserId } equals new { u.TenantId, u.UserId }
-            where u.IsActive
+            where u.IsActive && u.BlockedAt == null
             select new { u.JidLocal, u.DisplayName }).ToListAsync(ct);
 
         var sees = outgoing.Select(u => u.JidLocal).ToHashSet();

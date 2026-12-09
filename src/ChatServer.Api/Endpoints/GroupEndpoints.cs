@@ -49,14 +49,17 @@ public static class GroupEndpoints
         var me = c.User!;
         var o = opt.Value;
 
+        if (!c.Tenant!.GroupsEnabled) return Forbidden("groups_disabled");
+        var max = TenantRules.MaxGroupMembers(c.Tenant, o);
+
         var name = req.Name?.Trim() ?? "";
         if (name.Length == 0 || name.Length > o.MaxGroupNameLength)
             return Results.BadRequest(new { error = "invalid_name" });
 
         var ids = (req.MemberUserIds ?? []).Where(i => i != me.UserId).Distinct().ToList();
         if (ids.Count == 0) return Results.BadRequest(new { error = "no_members" });
-        if (ids.Count + 1 > o.MaxGroupMembers)
-            return Results.BadRequest(new { error = "too_many_members", max = o.MaxGroupMembers });
+        if (ids.Count + 1 > max)
+            return Results.BadRequest(new { error = "too_many_members", max });
 
         var allowed = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
             .Where(u => ids.Contains(u.UserId)).ToListAsync(ct);
@@ -142,8 +145,10 @@ public static class GroupEndpoints
         var existing = g.Members.Select(m => m.UserId).ToHashSet();
         var ids = (req.UserIds ?? []).Where(i => !existing.Contains(i)).Distinct().ToList();
         if (ids.Count == 0) return Results.BadRequest(new { error = "no_new_members" });
-        if (existing.Count + ids.Count > o.MaxGroupMembers)
-            return Results.BadRequest(new { error = "too_many_members", max = o.MaxGroupMembers });
+        if (!c.Tenant!.GroupsEnabled) return Forbidden("groups_disabled");
+        var max = TenantRules.MaxGroupMembers(c.Tenant, o);
+        if (existing.Count + ids.Count > max)
+            return Results.BadRequest(new { error = "too_many_members", max });
 
         var allowed = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
             .Where(u => ids.Contains(u.UserId)).ToListAsync(ct);

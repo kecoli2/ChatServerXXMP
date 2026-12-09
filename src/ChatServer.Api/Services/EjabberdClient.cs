@@ -9,6 +9,14 @@ public sealed class EjabberdException(string message) : Exception(message);
 
 public sealed record RosterItem(string Jid, string Nick, string Subscription);
 
+/// <summary>connected_users_info satırı. Jid tam JID'dir (yerel@alan/kaynak).</summary>
+public sealed record ConnectedSession(
+    string Jid, string Connection, string? Ip, int Port, int Priority, string Node, int Uptime,
+    string Status, string Resource, string? Statustext)
+{
+    public string Local => Jid.Split('@')[0];
+}
+
 public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
 {
     private sealed record Reply(HttpStatusCode Status, string Body)
@@ -103,6 +111,35 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
 
     public Task DeleteRosterItemAsync(string localUser, string user, string host, CancellationToken ct = default) =>
         RescodeAsync("delete_rosteritem", new { localuser = localUser, localhost = host, user, host }, ct);
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Sunucudaki tüm bağlı oturumlar (yönetim ekranı; tenant süzmesi çağıranda).</summary>
+    public async Task<List<ConnectedSession>> ConnectedSessionsAsync(CancellationToken ct = default)
+    {
+        var r = await PostAsync("connected_users_info", new { }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"connected_users_info failed: {(int)r.Status} {r.Body}");
+        return JsonSerializer.Deserialize<List<ConnectedSession>>(r.Body, Web) ?? [];
+    }
+
+    /// <summary>Kullanıcının bütün oturumlarını kapatır; düşürülen oturum sayısını döner.</summary>
+    public async Task<int> KickUserAsync(string user, string host, CancellationToken ct = default)
+    {
+        var r = await PostAsync("kick_user", new { user, host }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"kick_user failed: {(int)r.Status} {r.Body}");
+        // 24.06+: "Kicked sessions: N" (restuple metni) veya eski sürümlerde düz sayı.
+        var digits = new string(r.Body.Where(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var n) ? n : 0;
+    }
+
+    /// <summary>Hesabı engeller: oturumları düşürür, yeni girişi (JWT dahil) reddeder. mod_private gerekir.</summary>
+    public Task BanAsync(string user, string host, string reason, CancellationToken ct = default) =>
+        RescodeAsync("ban_account", new { user, host, reason }, ct);
+
+    public Task UnbanAsync(string user, string host, CancellationToken ct = default) =>
+        RescodeAsync("unban_account", new { user, host }, ct);
 
     private async Task RescodeAsync(string command, object body, CancellationToken ct)
     {

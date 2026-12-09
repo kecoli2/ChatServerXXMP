@@ -1,6 +1,8 @@
 namespace ChatServer.Api;
 
-public record SessionResponse(string Jid, string Token, DateTime ExpiresAt, string WebSocketUrl, string Domain, string MucDomain, string? XmppHost, int XmppPort);
+public record SessionResponse(string Jid, string Token, DateTime ExpiresAt, string WebSocketUrl, string Domain, string MucDomain, string? XmppHost, int XmppPort, ChatSettingsDto Settings);
+/// <summary>Tenant'ın sohbet kuralları (mobil arayüzü buna göre gizler; API ayrıca zorlar).</summary>
+public record ChatSettingsDto(bool GroupsEnabled, int MaxGroupMembers, bool AttachmentsEnabled, int? MaxAttachmentMb, int RetentionDays);
 public record DevLoginRequest(string Email, string Password);
 public record ContactDto(int UserId, int? RepresentativeId, string Jid, string DisplayName, string? Role, string? PhotoPath);
 
@@ -18,6 +20,23 @@ public record GroupDetail(Guid Id, string Name, string RoomJid, int OwnerUserId,
 public record TenantUpsert(string Name, int? RetentionDays, bool? IsActive);
 public record UserUpsert(string DisplayName, string? Role, string? PhotoPath, bool? IsActive);
 public record ContactsReplace(List<int>? ContactUserIds, bool Mutual = false);
+
+/// <summary>PUT /admin/tenants/{id}/settings: tam değiştirme. MaxGroupMembers null = varsayılan, MaxAttachmentMb null = sınırsız.</summary>
+public record TenantSettingsUpdate(
+    string? Name, bool IsActive, int RetentionDays, bool GroupsEnabled, int? MaxGroupMembers,
+    bool AttachmentsEnabled, int? MaxAttachmentMb);
+public record TenantSettingsDto(
+    int TenantId, string Name, bool IsActive, int RetentionDays, bool GroupsEnabled, int? MaxGroupMembers,
+    bool AttachmentsEnabled, int? MaxAttachmentMb, int DefaultMaxGroupMembers, int MaxGroupMembersCeiling,
+    int UserCount, int OnlineUserCount, int BlockedUserCount, DateTime? UpdatedAt);
+public record SessionDto(string Resource, string Connection, string? Ip, string Status, string? StatusText, DateTime ConnectedAt);
+public record OnlineUserDto(
+    int UserId, int? RepresentativeId, string Jid, string DisplayName, string? Role, string? PhotoPath,
+    List<string> Platforms, List<SessionDto> Sessions);
+public record AdminUserDto(
+    int UserId, int? RepresentativeId, string JidLocal, string Jid, string DisplayName, string? Role, string? PhotoPath,
+    bool IsActive, bool XmppRegistered, bool Online, DateTime? BlockedAt, string? BlockedReason, DateTime CreatedAt);
+public record BlockRequest(string? Reason);
 
 public record DeviceRegisterRequest(string Platform, string FcmToken);
 public record DeviceRegisterResponse(Guid Id, string PushJid, string Node, string Secret);

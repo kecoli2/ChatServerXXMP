@@ -39,6 +39,22 @@ Kullanıcı uçları Repzone JWT ister (`TenantId` ve `UserId` claim'leri; adlar
 | `/chat/groups` | Grup oluştur, listele, üye ekle/çıkar, ayrıl, sil |
 | `POST /chat/attachments` | CDN yolunu kaydeder (retention silme için) |
 | `/chat/devices` | Push cihaz kaydı (FCM token → XEP-0357 node/secret) |
+| `GET /chat/settings` | Tenant'ın sohbet kuralları (oturum yanıtında da `settings` olarak gelir) |
+
+### Yönetim (Studio)
+
+Studio, Studio API üzerinden şu `/admin` uçlarını çağırır (`X-Admin-Key`; tenant yetkisini Studio API denetler):
+
+| Uç nokta | Görev |
+|---|---|
+| `GET /admin/tenants?ids=1,2` | Tenant'lar: ayarlar + kullanıcı / çevrimiçi / engelli sayıları |
+| `GET` / `PUT /admin/tenants/{id}/settings` | Sohbet açık/kapalı, saklama süresi, grup açma ve üye sınırı, ek izni ve boyut sınırı. Kayıt yoksa varsayılanlar döner; PUT tam değiştirmedir. Sohbet kapatılınca açık oturumlar hemen düşer |
+| `GET /admin/tenants/{id}/sessions` | Şu an bağlı kullanıcılar (ejabberd `connected_users_info`): oturumlar, bağlantı türü, IP, durum, bağlanma zamanı, push platformları |
+| `GET /admin/tenants/{id}/users` | Sohbete girmiş tüm kullanıcılar: çevrimiçi ve engel bilgisi |
+| `POST /admin/tenants/{id}/users/{userId}/kick` | Oturumları düşürür (istemci yeniden bağlanır) |
+| `POST /admin/tenants/{id}/users/{userId}/block` `{ reason }` / `.../unblock` | Engeller: ejabberd `ban_account` (oturumları düşürür, JWT ile girişi de reddeder) + Chat API oturum vermez. **ejabberd'de `mod_private` açık olmalı**, yoksa `502 ban_failed` |
+
+Test: `poc/tenant-admin-test.mjs` (sentetik tenant, her modda), `poc/admin-sessions-probe.mjs` (ejabberd komutları).
 
 `/admin/*` uçları `X-Admin-Key` ister: tenant (`retentionDays`), kullanıcı, kişi kuralları ve `POST /admin/retention/run` (varsayılan **dry-run**).
 

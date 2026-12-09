@@ -7,6 +7,8 @@ public sealed class ChatOptions
     public string WebSocketUrl { get; set; } = "ws://localhost:5280/ws";
     public int XmppTokenMinutes { get; set; } = 60;
     public int MaxGroupMembers { get; set; } = 30;
+    /// <summary>Tenant ayarında verilebilecek en büyük grup üye sınırı.</summary>
+    public int MaxGroupMembersCeiling { get; set; } = 100;
     public int MaxGroupNameLength { get; set; } = 100;
     public int DefaultRetentionDays { get; set; } = 30;
     public string? XmppHost { get; set; }

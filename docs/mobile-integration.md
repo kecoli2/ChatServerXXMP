@@ -32,11 +32,32 @@ Başlık: `Authorization: Bearer <Repzone token>`. Hata gövdesi: `{ "error": "<
   "domain": "localhost",
   "mucDomain": "conference.localhost",
   "xmppHost": "192.168.1.20",
-  "xmppPort": 5222
+  "xmppPort": 5222,
+  "settings": {
+    "groupsEnabled": true,
+    "maxGroupMembers": 50,
+    "attachmentsEnabled": true,
+    "maxAttachmentMb": null,
+    "retentionDays": 30
+  }
 }
 ```
 
 `token` 60 dakika geçerlidir. Her yeniden bağlanmadan önce (veya `expiresAt` yaklaşırken) yeni `POST /chat/session` alın.
+
+### Tenant ayarları (`settings`)
+
+Tenant yöneticisi Studio'dan sohbet kurallarını değiştirebilir. Her oturumda `settings` gelir; ayrıca `GET /chat/settings` aynı nesneyi döner. Arayüz buna uyar, sunucu da zorlar:
+
+| Alan | Mobil ne yapar | Sunucu |
+|---|---|---|
+| `groupsEnabled: false` | "Grup oluştur" ve "Üye ekle"yi gizler. Mevcut gruplar çalışmaya devam eder (yazma, okuma, ayrılma, üye çıkarma). | `POST /chat/groups` ve üye ekleme `403 groups_disabled` |
+| `maxGroupMembers` | Üye seçiminde sınır (sahip dahil) | `400 too_many_members` (`max` ile) |
+| `attachmentsEnabled: false` | Ek, fotoğraf, video düğmelerini gizler; **yüklemeden önce** kontrol eder | `POST /chat/attachments` `403 attachments_disabled` |
+| `maxAttachmentMb` | `null` = sınır yok. Daha büyük dosyayı yüklemeden reddeder | `400 attachment_too_large` (`maxMb` ile) |
+| `retentionDays` | Bilgi amaçlı ("mesajlar N gün saklanır") | Bu günden eski mesajlar ve ekler gece silinir |
+
+Yönetici ayrıca bir kullanıcının oturumunu düşürebilir (bağlantı `policy-violation` ile kapanır; istemci normal yeniden bağlanma akışına girer), kullanıcıyı engelleyebilir ya da tenant'ın sohbetini kapatabilir. Engelli kullanıcı ve kapalı tenant için `POST /chat/session` `403 chat_not_enabled` döner ve XMPP girişi reddedilir: istemci yeniden bağlanmayı bırakıp "Sohbet kullanımınıza kapalı" göstermelidir.
 
 ### Kişiler
 
@@ -127,7 +148,9 @@ Dosya mevcut CDN/depolamaya yüklenir, mesajda yalnızca göreli yol taşınır.
 | HTTP | `error` | Anlamı |
 |---|---|---|
 | 401 | (yok) | Repzone token geçersiz veya süresi dolmuş: Repzone oturumunu yenileyin |
-| 403 | `chat_not_enabled` | Kullanıcı veya tenant sohbete kapalı |
+| 403 | `chat_not_enabled` | Kullanıcı engelli veya tenant sohbete kapalı |
+| 403 | `groups_disabled`, `attachments_disabled` | Tenant ayarı kapalı (bkz. Tenant ayarları) |
+| 400 | `attachment_too_large` | Ek, tenant'ın `maxAttachmentMb` sınırını aşıyor |
 | 403 | `member_not_allowed`, `owner_only`, `not_a_member`, `contact_not_allowed` | Yetki |
 | 400 | `invalid_name`, `no_members`, `too_many_members`, `invalid_platform`, `invalid_token`, `too_many_devices`, `invalid_path` … | Doğrulama |
 | 409 | `owner_cannot_leave` | Sahip gruptan ayrılamaz |
