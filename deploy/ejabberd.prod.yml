@@ -109,6 +109,8 @@ sql_database: SQL_DB
 sql_username: SQL_USER
 sql_password: SQL_PASSWORD
 sql_schema_multihost: true
+sql_ssl: true
+sql_ssl_verify: false
 sql_pool_size: 30
 sql_keepalive_interval: 60
 
