@@ -57,6 +57,14 @@ public sealed class EjabberdClient(HttpClient http, ILogger<EjabberdClient> log)
             throw new EjabberdException($"remove_mam_for_user_with_peer failed: {(int)r.Status} {r.Body}");
     }
 
+    /// <summary>Sunucu adına bir stanza gönderir (from: herhangi bir yerel JID).</summary>
+    public async Task SendStanzaAsync(string from, string to, string stanza, CancellationToken ct = default)
+    {
+        var r = await PostAsync("send_stanza", new { from, to, stanza }, ct);
+        if (!r.Ok)
+            throw new EjabberdException($"send_stanza failed: {(int)r.Status} {r.Body}");
+    }
+
     public Task CreateRoomAsync(string room, string mucService, string host, string title, CancellationToken ct = default) =>
         RescodeAsync("create_room_with_opts", new
         {

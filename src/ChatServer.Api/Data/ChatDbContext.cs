@@ -12,6 +12,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<ConversationClear> ConversationClears => Set<ConversationClear>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
 
     public const string SchemaName = "chat";
 
@@ -84,6 +85,20 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.HasIndex(x => x.Path);
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasIndex(x => new { x.ExpiredAt, x.DeletedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<SupportTicket>(e =>
+        {
+            e.ToTable("SupportTickets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.OpenedByName).HasMaxLength(100);
+            e.Property(x => x.AssigneeName).HasMaxLength(100);
+            e.Property(x => x.ClosedByName).HasMaxLength(100);
+            e.Property(x => x.Operators).HasMaxLength(400);
+            e.Property(x => x.RatingComment).HasMaxLength(500);
+            e.HasIndex(x => new { x.TenantId, x.UserId, x.ClosedAt });
+            e.HasIndex(x => x.OpenedAt);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.NoAction);
         });
 

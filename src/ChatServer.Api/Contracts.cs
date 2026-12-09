@@ -44,7 +44,29 @@ public record BlockRequest(string? Reason);
 public record SupportSessionResponse(string Jid, string Token, DateTime ExpiresAt, string WebSocketUrl, string Domain, string DisplayName);
 public record SupportConversationDto(
     int UserId, int? RepresentativeId, string Jid, string DisplayName, string? Role, string? PhotoPath,
-    bool Online, bool IsActive, DateTime? BlockedAt);
+    bool Online, bool IsActive, DateTime? BlockedAt,
+    int TenantId = 0, Guid? TicketId = null, DateTime? OpenedAt = null, int? AssigneeId = null, string? AssigneeName = null);
+
+/// <summary>Tek gelen kutusu satırı: tenant bilgisiyle birlikte açık destek konuşması.</summary>
+public record SupportInboxItemDto(int TenantId, string TenantName, string SupportName, SupportConversationDto Conversation);
+
+/// <summary>Studio operatörü (Studio API kendi oturumundan doldurur).</summary>
+public record SupportOperatorRequest(int? OperatorId, string? OperatorName);
+/// <summary>Kapatma: Studio'nun konuşmadan çıkardığı özet ve anket isteği.</summary>
+public record SupportCloseRequest(
+    int? OperatorId, string? OperatorName, int InCount = 0, int OutCount = 0, DateTime? FirstResponseAt = null,
+    string[]? Operators = null, bool AskRating = true);
+
+public record SupportTicketDto(
+    Guid Id, int TenantId, string? TenantName, int UserId, string? UserName, DateTime OpenedAt, int? OpenedById, string? OpenedByName,
+    int? AssigneeId, string? AssigneeName, DateTime? AssignedAt, DateTime? ClosedAt, int? ClosedById, string? ClosedByName,
+    DateTime? FirstResponseAt, int InCount, int OutCount, string? Operators,
+    bool RatingRequested, int? Rating, bool? Resolved, string? RatingComment, DateTime? RatedAt, DateTime? RatingSkippedAt);
+
+/// <summary>Mobil: cevap bekleyen anket.</summary>
+public record SupportRatingPendingDto(Guid TicketId, string SupportName, DateTime ClosedAt);
+/// <summary>Mobil: anket cevabı. Skip = true ise yalnız "sorma" kaydı düşülür.</summary>
+public record SupportRatingRequest(Guid TicketId, int? Stars, bool? Resolved, string? Comment, bool Skip = false);
 
 public record DeviceRegisterRequest(string Platform, string FcmToken);
 public record DeviceRegisterResponse(Guid Id, string PushJid, string Node, string Secret);

@@ -85,6 +85,37 @@ public class Attachment
     public string? LastError { get; set; }
 }
 
+/// <summary>
+/// Destek kaydı: Studio'nun bir kullanıcıyla açtığı her destek konuşması. Kim açtı, kim üstlendi, kim kapattı,
+/// süreler ve kullanıcının anket cevabı (1-5 yıldız + çözüldü mü). Mesaj içeriği burada tutulmaz.
+/// </summary>
+public class SupportTicket
+{
+    public Guid Id { get; set; }
+    public int TenantId { get; set; }
+    public int UserId { get; set; }
+    public DateTime OpenedAt { get; set; }
+    public int? OpenedById { get; set; }
+    public string? OpenedByName { get; set; }
+    public int? AssigneeId { get; set; }
+    public string? AssigneeName { get; set; }
+    public DateTime? AssignedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public int? ClosedById { get; set; }
+    public string? ClosedByName { get; set; }
+    /// <summary>Kapatırken Studio'nun bildirdiği özet (konuşmayı gören taraf odur).</summary>
+    public DateTime? FirstResponseAt { get; set; }
+    public int InCount { get; set; }
+    public int OutCount { get; set; }
+    public string? Operators { get; set; }
+    public bool RatingRequested { get; set; }
+    public byte? Rating { get; set; }
+    public bool? Resolved { get; set; }
+    public string? RatingComment { get; set; }
+    public DateTime? RatedAt { get; set; }
+    public DateTime? RatingSkippedAt { get; set; }
+}
+
 public class ConversationClear
 {
     public int TenantId { get; set; }

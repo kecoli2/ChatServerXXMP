@@ -201,6 +201,7 @@ app.MapGet("/health/ready", async (ChatDbContext db, EjabberdClient ejabberd, IC
 ChatEndpoints.Map(app);
 GroupEndpoints.Map(app);
 ConversationEndpoints.Map(app);
+SupportUserEndpoints.Map(app);
 DeviceEndpoints.Map(app);
 AdminEndpoints.Map(app);
 if (devEnabled) DevEndpoints.Map(app);

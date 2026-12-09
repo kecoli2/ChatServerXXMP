@@ -48,7 +48,7 @@ const waitFor = async (fn, ms = 4000) => { const end = Date.now() + ms; while (D
 console.log(`== Destek hattı  [${API}, tenant ${T}] ==`);
 const open = [];
 try {
-  let r = await ad("PUT", `/admin/tenants/${T}/settings`, settings({ supportEnabled: false }));
+  let r = await ad("PUT", `/admin/tenants/${T}/settings`, settings({ supportEnabled: false, supportName: "" }));
   check("Hat kapalıyken ayar kaydı", r.status === 200 && r.json.supportEnabled === false && r.json.supportName === "Repzone Destek", r.text);
   r = await ad("POST", `/admin/tenants/${T}/support/session`);
   check("Hat kapalı: oturum 403 support_disabled", r.status === 403 && r.json?.error === "support_disabled", r.text);

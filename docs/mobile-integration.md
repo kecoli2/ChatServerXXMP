@@ -67,7 +67,35 @@ Tenant'ın destek hattı açıksa Studio operatörleri kullanıcıya ortak bir d
 - Kişi listesinde olmayan bir JID'den mesaj gelirse `GET /chat/contacts?refresh=true` ile listeyi yenileyin; destek kişisi böyle görünür.
 - Mesajlar normal 1:1 sohbettir (alındı, okundu, yanıt, geri alma aynı). Studio mesaja `<operator xmlns="urn:repzone:chat:support" …/>` ekler; **mobil bunu yok sayar**, gönderen her zaman destek kişisidir.
 - `userId: 0` için temsilci işlemleri (konum, ST kartı vb.) yoktur. Grup üyesi olarak seçtirmeyin: sunucu `403 member_not_allowed` döner.
-- Studio konuşmayı kapatınca ya da hattı kapatınca kişi listeden düşer; geçmiş saklama süresi boyunca kalır.
+- Studio **hattı** kapatınca kişi listeden düşer; geçmiş saklama süresi boyunca kalır.
+
+#### Studio konuşmayı kapatınca (konuşma silinir + anket)
+
+Studio "Konuşmayı kapat" deyince sunucu: destek kişisini listeden çıkarır, **kullanıcının arşivindeki** destek konuşmasını siler ve `GET /chat/conversations/cleared`
+listesine `{ type: "direct", id: "0", jid: "t{tenant}u0@…", clearedAt }` ekler (kullanıcının kendi "konuşmayı sil"iyle aynı kayıt). Ardından kullanıcıya
+**gövdesiz** bir mesaj gelir (push üretmez; çevrimdışıysa bağlanınca gelir):
+
+```xml
+<message type="chat" from="t{tenant}u0@…" to="…">
+  <support-closed xmlns="urn:repzone:chat:support" ticket="{guid}" rating="true" at="2026-12-09T11:10:31Z"/>
+</message>
+```
+
+Mobil şunu yapar:
+
+1. Destek konuşmasını **yerel veritabanından siler** (mesajlar, ekler, konuşma satırı) ve listeden kaldırır. Bu mesaj sohbete yazılmaz, bildirim göstermez.
+   Sinyal kaçsa da `cleared` listesindeki `clearedAt` öncesi her şeyi silmek yeterlidir (diğer cihazlar ve yeniden kurulum).
+2. `rating="true"` ise **memnuniyet anketini** gösterir: 1-5 yıldız, "Sorununuz çözüldü mü?" Evet / Hayır, isteğe bağlı yorum (en fazla 500 karakter).
+   Uygulama o an açık değilse ya da sinyal kaçtıysa: uygulama açılışında / sohbet ekranına girişte `GET /chat/support/rating` sorulur.
+
+| Uç | Gövde | Cevap |
+|---|---|---|
+| `GET /chat/support/rating` | — | `200 { ticketId, supportName, closedAt }` ya da `204` (sorulacak anket yok) |
+| `POST /chat/support/rating` | `{ ticketId, stars: 1-5, resolved: true\|false, comment? }` | `200 { ok: true }` |
+| `POST /chat/support/rating` (atla) | `{ ticketId, skip: true }` | `200` — bir daha sorulmaz |
+
+Hatalar: `400 invalid_stars` / `invalid_resolved` / `comment_too_long`, `404 ticket_not_found`, `409 already_answered` (başka cihazdan cevaplanmış: kartı kapatın).
+Yalnız **en son** kapanan konuşma sorulur ve 7 günden eski kapanış sorulmaz; kullanıcı kartı kapatırsa (geri / dışarı dokunma) `skip: true` gönderin ki tekrar çıkmasın.
 
 ### Kişiler
 
