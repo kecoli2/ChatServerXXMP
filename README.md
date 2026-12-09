@@ -174,5 +174,5 @@ ardından `docker compose up -d`. Windows güvenlik duvarında 5290 (API), 5222 
 
 - Compose ayarları geliştirme içindir (`ASPNETCORE_ENVIRONMENT=Development`, otomatik migration, sırlar `.env`'den). Üretimde sırlar Key Vault vb. yerden verilmeli, otomatik migration kapatılmalı, `ejabberd.yml` içindeki `push.localhost` gerçek alan adına çevrilmeli.
 - Repzone JWT şu an simetrik anahtarla (HS256) doğrulanır; ileride JWKS'e geçmek daha güvenli.
-- Grup üye sınırı API'de `Chat:MaxGroupMembers` ile zorlanır.
+- Grup üye sınırı API'de `Chat:MaxGroupMembers` ile zorlanır (varsayılan 200; kiracı ayarı `Chat:MaxGroupMembersCeiling` değerini aşamaz).
 - `legacy-mssql/`: ejabberd'i SQL Server üzerinde çalıştırma denemesinin arşivi. Erlang ODBC büyük kolonları okuyamadığı için bırakıldı.

@@ -197,7 +197,7 @@ Dosya mevcut CDN/depolamaya yüklenir, mesajda yalnızca göreli yol taşınır.
 
 ### Sınırlar
 
-Mesaj en fazla **2000 karakter** (mobil ve sunucu tarafında sınırlayın), mesaj başına **tek ek**, grup adı 100 karakter, grup üye sınırı `Chat:MaxGroupMembers` (varsayılan 50), kullanıcı başına 10 cihaz.
+Mesaj en fazla **2000 karakter** (mobil ve sunucu tarafında sınırlayın), mesaj başına **tek ek**, grup adı 100 karakter, grup üye sınırı `Chat:MaxGroupMembers` (varsayılan 200; kiracı ayarıyla en çok `Chat:MaxGroupMembersCeiling` = 200'e kadar değiştirilebilir), kullanıcı başına 10 cihaz.
 
 ## 3. XMPP bağlantısı
 

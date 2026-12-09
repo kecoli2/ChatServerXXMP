@@ -6,9 +6,9 @@ public sealed class ChatOptions
     public string MucDomain { get; set; } = "conference.localhost";
     public string WebSocketUrl { get; set; } = "ws://localhost:5280/ws";
     public int XmppTokenMinutes { get; set; } = 60;
-    public int MaxGroupMembers { get; set; } = 30;
+    public int MaxGroupMembers { get; set; } = 200;
     /// <summary>Tenant ayarında verilebilecek en büyük grup üye sınırı.</summary>
-    public int MaxGroupMembersCeiling { get; set; } = 100;
+    public int MaxGroupMembersCeiling { get; set; } = 200;
     /// <summary>Destek hesabının varsayılan görünen adı (tenant SupportName boşsa).</summary>
     public string SupportName { get; set; } = "Repzone Destek";
     public int MaxGroupNameLength { get; set; } = 100;
