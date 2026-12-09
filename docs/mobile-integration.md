@@ -59,6 +59,16 @@ Tenant yöneticisi Studio'dan sohbet kurallarını değiştirebilir. Her oturumd
 
 Yönetici ayrıca bir kullanıcının oturumunu düşürebilir (bağlantı `policy-violation` ile kapanır; istemci normal yeniden bağlanma akışına girer), kullanıcıyı engelleyebilir ya da tenant'ın sohbetini kapatabilir. Engelli kullanıcı ve kapalı tenant için `POST /chat/session` `403 chat_not_enabled` döner ve XMPP girişi reddedilir: istemci yeniden bağlanmayı bırakıp "Sohbet kullanımınıza kapalı" göstermelidir.
 
+### Destek kişisi (Studio)
+
+Tenant'ın destek hattı açıksa Studio operatörleri kullanıcıya ortak bir destek hesabıyla yazabilir. Mobil için bu sıradan bir kişidir:
+
+- Konuşma Studio'dan açılınca kişi listesine eklenir: `GET /chat/contacts` içinde `userId: 0`, `jid: "t{tenant}u0@…"`, `displayName` tenant ayarındaki ad (varsayılan "Repzone Destek"), `photoPath` ve `representativeId` boş. Roster da Chat API tarafından güncellenir.
+- Kişi listesinde olmayan bir JID'den mesaj gelirse `GET /chat/contacts?refresh=true` ile listeyi yenileyin; destek kişisi böyle görünür.
+- Mesajlar normal 1:1 sohbettir (alındı, okundu, yanıt, geri alma aynı). Studio mesaja `<operator xmlns="urn:repzone:chat:support" …/>` ekler; **mobil bunu yok sayar**, gönderen her zaman destek kişisidir.
+- `userId: 0` için temsilci işlemleri (konum, ST kartı vb.) yoktur. Grup üyesi olarak seçtirmeyin: sunucu `403 member_not_allowed` döner.
+- Studio konuşmayı kapatınca ya da hattı kapatınca kişi listeden düşer; geçmiş saklama süresi boyunca kalır.
+
 ### Kişiler
 
 `GET /chat/contacts` (isteğe bağlı `?refresh=true`: Repzone'dan zorla yenile)

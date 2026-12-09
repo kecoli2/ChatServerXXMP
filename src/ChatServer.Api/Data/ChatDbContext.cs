@@ -27,6 +27,7 @@ public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.GroupsEnabled).HasDefaultValue(true);
             e.Property(x => x.AttachmentsEnabled).HasDefaultValue(true);
+            e.Property(x => x.SupportName).HasMaxLength(100);
         });
 
         b.Entity<ChatUser>(e =>

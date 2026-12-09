@@ -19,7 +19,8 @@ public sealed class CallerResolver(
         var o = auth.Value;
         var principal = http.User;
         if (!int.TryParse(principal.FindFirstValue(o.UserIdClaim), out var userId) ||
-            !int.TryParse(principal.FindFirstValue(o.TenantIdClaim), out var tenantId))
+            !int.TryParse(principal.FindFirstValue(o.TenantIdClaim), out var tenantId) ||
+            userId <= TenantRules.SupportUserId)
             return new CallerResult(null, Results.Unauthorized());
 
         ChatUser? user = null;

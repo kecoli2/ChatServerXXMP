@@ -54,7 +54,20 @@ Studio, Studio API üzerinden şu `/admin` uçlarını çağırır (`X-Admin-Key
 | `POST /admin/tenants/{id}/users/{userId}/kick` | Oturumları düşürür (istemci yeniden bağlanır) |
 | `POST /admin/tenants/{id}/users/{userId}/block` `{ reason }` / `.../unblock` | Engeller: ejabberd `ban_account` (oturumları düşürür, JWT ile girişi de reddeder) + Chat API oturum vermez. **ejabberd'de `mod_private` açık olmalı**, yoksa `502 ban_failed` |
 
-Test: `poc/tenant-admin-test.mjs` (sentetik tenant, her modda), `poc/admin-sessions-probe.mjs` (ejabberd komutları).
+**Destek hattı.** Studio operatörleri kullanıcılara tenant'ın ortak destek hesabıyla yazar: `UserId 0` (`t{tenant}u0`). Ayarlarda
+`supportEnabled` / `supportName` (null = değiştirme). Kullanıcı destek hesabını ancak konuşma açılınca (iki yönlü `support` kişi kuralı) görür.
+Repzone JWT'si `UserId <= 0` taşıyamaz; destek hesabı kullanıcı listelerinde ve sayımlarda yoktur, bağlantı kesme ve engelleme uygulanmaz.
+
+| Uç nokta | Görev |
+|---|---|
+| `POST /admin/tenants/{id}/support/session` | Destek hesabı için XMPP token'ı (hesap yoksa açılır). Hat kapalıysa `403 support_disabled` |
+| `GET /admin/tenants/{id}/support/conversations` | Açık konuşmalar (kullanıcı, çevrimiçi) |
+| `POST` / `DELETE /admin/tenants/{id}/support/conversations/{userId}` | Konuşma aç (kullanıcının kişi listesine destek eklenir) / kapat. Pasif ya da engelli kullanıcı `409 user_not_available` |
+
+Studio tarayıcıdan doğrudan WebSocket'e bağlanır, carbons açar; gönderdiği mesaja `<operator xmlns="urn:repzone:chat:support" id="…" name="…"/>` ekler.
+Hat kapatılınca destek hesabı pasifleşir ve açık bağlantıları kesilir; arşiv silinmez.
+
+Test: `poc/tenant-admin-test.mjs` (sentetik tenant, her modda), `poc/support-line-test.mjs` (destek hattı), `poc/admin-sessions-probe.mjs` (ejabberd komutları).
 
 `/admin/*` uçları `X-Admin-Key` ister: tenant (`retentionDays`), kullanıcı, kişi kuralları ve `POST /admin/retention/run` (varsayılan **dry-run**).
 

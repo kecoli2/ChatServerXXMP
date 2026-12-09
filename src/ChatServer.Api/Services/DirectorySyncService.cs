@@ -23,7 +23,7 @@ public sealed class DirectorySyncService(
         if (team is null) return;
 
         var members = team
-            .Where(t => t.UserId != me.UserId && (t.TenantId is null || t.TenantId == me.TenantId))
+            .Where(t => t.UserId != me.UserId && t.UserId > TenantRules.SupportUserId && (t.TenantId is null || t.TenantId == me.TenantId))
             .GroupBy(t => t.UserId).Select(g => g.First()).ToList();
         var ids = members.Select(m => m.UserId).ToHashSet();
         var now = DateTime.UtcNow;

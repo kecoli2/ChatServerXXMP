@@ -22,13 +22,14 @@ public static partial class TenantAdminEndpoints
         g.MapPost("/tenants/{tenantId:int}/users/{userId:int}/kick", Kick);
         g.MapPost("/tenants/{tenantId:int}/users/{userId:int}/block", Block);
         g.MapPost("/tenants/{tenantId:int}/users/{userId:int}/unblock", Unblock);
+        SupportAdminEndpoints.Map(g);
     }
 
     [GeneratedRegex(@"^t(\d+)u(\d+)$")]
     private static partial Regex LocalPattern();
 
-    /// <summary>Bağlı oturumları tenant → kullanıcı → oturumlar olarak gruplar (Repzone dışı hesaplar atlanır).</summary>
-    private static Dictionary<int, Dictionary<int, List<ConnectedSession>>> ByTenant(List<ConnectedSession> sessions)
+    /// <summary>Bağlı oturumları tenant → kullanıcı → oturumlar olarak gruplar (Repzone dışı hesaplar ve destek hesabı atlanır).</summary>
+    internal static Dictionary<int, Dictionary<int, List<ConnectedSession>>> ByTenant(List<ConnectedSession> sessions, bool includeSupport = false)
     {
         var result = new Dictionary<int, Dictionary<int, List<ConnectedSession>>>();
         foreach (var s in sessions)
@@ -37,6 +38,7 @@ public static partial class TenantAdminEndpoints
             if (!m.Success) continue;
             var t = int.Parse(m.Groups[1].Value);
             var u = int.Parse(m.Groups[2].Value);
+            if (u == TenantRules.SupportUserId && !includeSupport) continue;
             if (!result.TryGetValue(t, out var users)) result[t] = users = [];
             if (!users.TryGetValue(u, out var list)) users[u] = list = [];
             list.Add(s);
@@ -52,16 +54,22 @@ public static partial class TenantAdminEndpoints
             .Where(t => filter == null || filter.Contains(t.Id))
             .OrderBy(t => t.Name).ToListAsync(ct);
         var counts = await db.Users.AsNoTracking()
-            .Where(u => filter == null || filter.Contains(u.TenantId))
+            .Where(u => (filter == null || filter.Contains(u.TenantId)) && u.UserId != TenantRules.SupportUserId)
             .GroupBy(u => u.TenantId)
             .Select(x => new { TenantId = x.Key, Users = x.Count(), Blocked = x.Count(u => u.BlockedAt != null) })
             .ToDictionaryAsync(x => x.TenantId, ct);
+        var support = await db.ContactRules.AsNoTracking()
+            .Where(r => (filter == null || filter.Contains(r.TenantId)) && r.ContactUserId == TenantRules.SupportUserId && r.Source == TenantRules.SupportSource)
+            .GroupBy(r => r.TenantId)
+            .Select(x => new { TenantId = x.Key, Count = x.Count() })
+            .ToDictionaryAsync(x => x.TenantId, x => x.Count, ct);
         var online = ByTenant(await ejabberd.ConnectedSessionsAsync(ct));
 
         return Results.Ok(tenants.Select(t => ToDto(t, chat.Value,
             counts.GetValueOrDefault(t.Id)?.Users ?? 0,
             online.GetValueOrDefault(t.Id)?.Count ?? 0,
-            counts.GetValueOrDefault(t.Id)?.Blocked ?? 0)));
+            counts.GetValueOrDefault(t.Id)?.Blocked ?? 0,
+            support.GetValueOrDefault(t.Id))));
     }
 
     private static async Task<IResult> GetSettings(
@@ -88,6 +96,7 @@ public static partial class TenantAdminEndpoints
             db.Tenants.Add(t);
         }
         var closing = t.IsActive && !req.IsActive;
+        var supportOff = t.SupportEnabled && req.SupportEnabled == false;
 
         if (!string.IsNullOrWhiteSpace(req.Name)) t.Name = req.Name.Trim();
         t.IsActive = req.IsActive;
@@ -96,8 +105,18 @@ public static partial class TenantAdminEndpoints
         t.MaxGroupMembers = req.MaxGroupMembers;
         t.AttachmentsEnabled = req.AttachmentsEnabled;
         t.MaxAttachmentMb = req.MaxAttachmentMb;
+        if (req.SupportEnabled is { } se) t.SupportEnabled = se;
+        if (req.SupportName is not null) t.SupportName = string.IsNullOrWhiteSpace(req.SupportName) ? null : req.SupportName.Trim();
         t.UpdatedAt = now;
+        await SupportAdminEndpoints.ApplyTenantAsync(t, db, o, ct);
         await db.SaveChangesAsync(ct);
+
+        if (supportOff)
+        {
+            // Destek hattı kapatıldı: hesap pasifleşir (kişi listelerinden düşer), açık Studio bağlantıları kesilir.
+            try { await ejabberd.KickUserAsync(Jid.Local(tenantId, TenantRules.SupportUserId), o.XmppDomain, ct); }
+            catch (EjabberdException ex) { logs.CreateLogger("TenantAdmin").LogWarning("support kick failed for t{Tenant}: {Message}", tenantId, ex.Message); }
+        }
 
         if (closing)
         {
@@ -151,7 +170,7 @@ public static partial class TenantAdminEndpoints
         var online = ByTenant(await ejabberd.ConnectedSessionsAsync(ct)).GetValueOrDefault(tenantId);
         var domain = chat.Value.XmppDomain;
         var rows = await db.Users.AsNoTracking()
-            .Where(u => u.TenantId == tenantId)
+            .Where(u => u.TenantId == tenantId && u.UserId != TenantRules.SupportUserId)
             .OrderBy(u => u.DisplayName)
             .ToListAsync(ct);
         return Results.Ok(rows.Select(u => new AdminUserDto(
@@ -162,6 +181,7 @@ public static partial class TenantAdminEndpoints
     private static async Task<IResult> Kick(
         int tenantId, int userId, EjabberdClient ejabberd, IOptions<ChatOptions> chat, CancellationToken ct)
     {
+        if (userId == TenantRules.SupportUserId) return SupportAccount;
         var kicked = await ejabberd.KickUserAsync(Jid.Local(tenantId, userId), chat.Value.XmppDomain, ct);
         return Results.Ok(new { kicked });
     }
@@ -170,6 +190,7 @@ public static partial class TenantAdminEndpoints
         int tenantId, int userId, BlockRequest? req, ChatDbContext db, EjabberdClient ejabberd,
         IOptions<ChatOptions> chat, CancellationToken ct)
     {
+        if (userId == TenantRules.SupportUserId) return SupportAccount;
         var u = await db.Users.FirstOrDefaultAsync(x => x.TenantId == tenantId && x.UserId == userId, ct);
         if (u is null) return Results.NotFound(new { error = "user_not_found" });
         var reason = req?.Reason?.Trim();
@@ -195,6 +216,7 @@ public static partial class TenantAdminEndpoints
     private static async Task<IResult> Unblock(
         int tenantId, int userId, ChatDbContext db, EjabberdClient ejabberd, IOptions<ChatOptions> chat, CancellationToken ct)
     {
+        if (userId == TenantRules.SupportUserId) return SupportAccount;
         var u = await db.Users.FirstOrDefaultAsync(x => x.TenantId == tenantId && x.UserId == userId, ct);
         if (u is null) return Results.NotFound(new { error = "user_not_found" });
 
@@ -207,7 +229,9 @@ public static partial class TenantAdminEndpoints
         return Results.Ok(new { u.UserId, BlockedAt = (DateTime?)null });
     }
 
-    private static Tenant NewTenant(int tenantId, ChatOptions o, DateTime? now) => new()
+    private static readonly IResult SupportAccount = Results.BadRequest(new { error = "support_account" });
+
+    internal static Tenant NewTenant(int tenantId, ChatOptions o, DateTime? now) => new()
     {
         Id = tenantId,
         Name = $"Tenant {tenantId}",
@@ -220,16 +244,19 @@ public static partial class TenantAdminEndpoints
     private static async Task<TenantSettingsDto> DtoWithCountsAsync(
         Tenant t, ChatDbContext db, EjabberdClient ejabberd, ChatOptions o, CancellationToken ct)
     {
-        var users = await db.Users.AsNoTracking().CountAsync(u => u.TenantId == t.Id, ct);
-        var blocked = await db.Users.AsNoTracking().CountAsync(u => u.TenantId == t.Id && u.BlockedAt != null, ct);
+        var users = await db.Users.AsNoTracking().CountAsync(u => u.TenantId == t.Id && u.UserId != TenantRules.SupportUserId, ct);
+        var blocked = await db.Users.AsNoTracking().CountAsync(u => u.TenantId == t.Id && u.UserId != TenantRules.SupportUserId && u.BlockedAt != null, ct);
+        var support = await db.ContactRules.AsNoTracking().CountAsync(r =>
+            r.TenantId == t.Id && r.ContactUserId == TenantRules.SupportUserId && r.Source == TenantRules.SupportSource, ct);
         var online = ByTenant(await ejabberd.ConnectedSessionsAsync(ct)).GetValueOrDefault(t.Id)?.Count ?? 0;
-        return ToDto(t, o, users, online, blocked);
+        return ToDto(t, o, users, online, blocked, support);
     }
 
-    private static TenantSettingsDto ToDto(Tenant t, ChatOptions o, int users, int online, int blocked) => new(
+    private static TenantSettingsDto ToDto(Tenant t, ChatOptions o, int users, int online, int blocked, int support) => new(
         t.Id, t.Name, t.IsActive, t.RetentionDays, t.GroupsEnabled, t.MaxGroupMembers, t.AttachmentsEnabled, t.MaxAttachmentMb,
         o.MaxGroupMembers, o.MaxGroupMembersCeiling, users, online, blocked,
-        t.UpdatedAt == default ? null : t.UpdatedAt);
+        t.UpdatedAt == default ? null : t.UpdatedAt,
+        t.SupportEnabled, TenantRules.SupportName(t, o), support);
 
     private static HashSet<int>? ParseIds(string? ids)
     {
@@ -239,7 +266,7 @@ public static partial class TenantAdminEndpoints
             .Where(i => i is not null).Select(i => i!.Value).ToHashSet();
     }
 
-    private static string? RoleName(string? role) =>
+    internal static string? RoleName(string? role) =>
         string.IsNullOrWhiteSpace(role) || int.TryParse(role, out _) ? null : role;
 
     private static string? StripV4Mapped(string? ip) =>

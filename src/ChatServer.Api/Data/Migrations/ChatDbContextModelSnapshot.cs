@@ -18,7 +18,7 @@ namespace ChatServer.Api.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("chat")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -339,6 +339,13 @@ namespace ChatServer.Api.Data.Migrations
 
                     b.Property<int>("RetentionDays")
                         .HasColumnType("int");
+
+                    b.Property<bool>("SupportEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SupportName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");

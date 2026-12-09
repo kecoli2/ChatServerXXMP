@@ -21,14 +21,16 @@ public record TenantUpsert(string Name, int? RetentionDays, bool? IsActive);
 public record UserUpsert(string DisplayName, string? Role, string? PhotoPath, bool? IsActive);
 public record ContactsReplace(List<int>? ContactUserIds, bool Mutual = false);
 
-/// <summary>PUT /admin/tenants/{id}/settings: tam değiştirme. MaxGroupMembers null = varsayılan, MaxAttachmentMb null = sınırsız.</summary>
+/// <summary>PUT /admin/tenants/{id}/settings: tam değiştirme. MaxGroupMembers null = varsayılan, MaxAttachmentMb null = sınırsız.
+/// SupportEnabled / SupportName null = değiştirme (bu alanları bilmeyen istemciler için).</summary>
 public record TenantSettingsUpdate(
     string? Name, bool IsActive, int RetentionDays, bool GroupsEnabled, int? MaxGroupMembers,
-    bool AttachmentsEnabled, int? MaxAttachmentMb);
+    bool AttachmentsEnabled, int? MaxAttachmentMb, bool? SupportEnabled = null, string? SupportName = null);
 public record TenantSettingsDto(
     int TenantId, string Name, bool IsActive, int RetentionDays, bool GroupsEnabled, int? MaxGroupMembers,
     bool AttachmentsEnabled, int? MaxAttachmentMb, int DefaultMaxGroupMembers, int MaxGroupMembersCeiling,
-    int UserCount, int OnlineUserCount, int BlockedUserCount, DateTime? UpdatedAt);
+    int UserCount, int OnlineUserCount, int BlockedUserCount, DateTime? UpdatedAt,
+    bool SupportEnabled, string SupportName, int SupportConversationCount);
 public record SessionDto(string Resource, string Connection, string? Ip, string Status, string? StatusText, DateTime ConnectedAt);
 public record OnlineUserDto(
     int UserId, int? RepresentativeId, string Jid, string DisplayName, string? Role, string? PhotoPath,
@@ -37,6 +39,12 @@ public record AdminUserDto(
     int UserId, int? RepresentativeId, string JidLocal, string Jid, string DisplayName, string? Role, string? PhotoPath,
     bool IsActive, bool XmppRegistered, bool Online, DateTime? BlockedAt, string? BlockedReason, DateTime CreatedAt);
 public record BlockRequest(string? Reason);
+
+/// <summary>Studio destek hattı oturumu: tarayıcı bu JID ve token ile doğrudan XMPP WebSocket'e bağlanır.</summary>
+public record SupportSessionResponse(string Jid, string Token, DateTime ExpiresAt, string WebSocketUrl, string Domain, string DisplayName);
+public record SupportConversationDto(
+    int UserId, int? RepresentativeId, string Jid, string DisplayName, string? Role, string? PhotoPath,
+    bool Online, bool IsActive, DateTime? BlockedAt);
 
 public record DeviceRegisterRequest(string Platform, string FcmToken);
 public record DeviceRegisterResponse(Guid Id, string PushJid, string Node, string Secret);

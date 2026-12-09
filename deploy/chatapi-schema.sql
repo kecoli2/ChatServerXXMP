@@ -190,7 +190,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261202132435_Initial', N'10.0.15');
+    VALUES (N'20261202132435_Initial', N'10.0.16');
 END;
 
 COMMIT;
@@ -248,7 +248,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261202133750_Devices', N'10.0.15');
+    VALUES (N'20261202133750_Devices', N'10.0.16');
 END;
 
 COMMIT;
@@ -269,7 +269,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261202145137_ContactRuleSource', N'10.0.15');
+    VALUES (N'20261202145137_ContactRuleSource', N'10.0.16');
 END;
 
 COMMIT;
@@ -297,7 +297,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261202145447_ContactRuleSourceLength', N'10.0.15');
+    VALUES (N'20261202145447_ContactRuleSourceLength', N'10.0.16');
 END;
 
 COMMIT;
@@ -326,7 +326,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261203090821_ConversationClears', N'10.0.15');
+    VALUES (N'20261203090821_ConversationClears', N'10.0.16');
 END;
 
 COMMIT;
@@ -347,7 +347,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261204084745_UserRepresentativeId', N'10.0.15');
+    VALUES (N'20261204084745_UserRepresentativeId', N'10.0.16');
 END;
 
 COMMIT;
@@ -368,7 +368,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261204105053_GroupPhoto', N'10.0.15');
+    VALUES (N'20261204105053_GroupPhoto', N'10.0.16');
 END;
 
 COMMIT;
@@ -403,7 +403,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261205162503_AttachmentPathIndex', N'10.0.15');
+    VALUES (N'20261205162503_AttachmentPathIndex', N'10.0.16');
 END;
 
 COMMIT;
@@ -464,7 +464,36 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261208124645_TenantSettingsAndBlock', N'10.0.15');
+    VALUES (N'20261208124645_TenantSettingsAndBlock', N'10.0.16');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261209080128_SupportLine'
+)
+BEGIN
+    ALTER TABLE [chat].[Tenants] ADD [SupportEnabled] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261209080128_SupportLine'
+)
+BEGIN
+    ALTER TABLE [chat].[Tenants] ADD [SupportName] nvarchar(100) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [chat].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261209080128_SupportLine'
+)
+BEGIN
+    INSERT INTO [chat].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261209080128_SupportLine', N'10.0.16');
 END;
 
 COMMIT;

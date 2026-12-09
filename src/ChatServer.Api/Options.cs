@@ -9,6 +9,8 @@ public sealed class ChatOptions
     public int MaxGroupMembers { get; set; } = 30;
     /// <summary>Tenant ayarında verilebilecek en büyük grup üye sınırı.</summary>
     public int MaxGroupMembersCeiling { get; set; } = 100;
+    /// <summary>Destek hesabının varsayılan görünen adı (tenant SupportName boşsa).</summary>
+    public string SupportName { get; set; } = "Repzone Destek";
     public int MaxGroupNameLength { get; set; } = 100;
     public int DefaultRetentionDays { get; set; } = 30;
     public string? XmppHost { get; set; }

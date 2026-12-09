@@ -61,8 +61,9 @@ public static class GroupEndpoints
         if (ids.Count + 1 > max)
             return Results.BadRequest(new { error = "too_many_members", max });
 
+        // Destek hesabı (UserId 0) gruba eklenemez.
         var allowed = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
-            .Where(u => ids.Contains(u.UserId)).ToListAsync(ct);
+            .Where(u => ids.Contains(u.UserId) && u.UserId != TenantRules.SupportUserId).ToListAsync(ct);
         if (allowed.Count != ids.Count) return Forbidden("member_not_allowed");
 
         var now = DateTime.UtcNow;
@@ -150,8 +151,9 @@ public static class GroupEndpoints
         if (existing.Count + ids.Count > max)
             return Results.BadRequest(new { error = "too_many_members", max });
 
+        // Destek hesabı (UserId 0) gruba eklenemez.
         var allowed = await ContactQueries.ContactsOf(db, me.TenantId, me.UserId)
-            .Where(u => ids.Contains(u.UserId)).ToListAsync(ct);
+            .Where(u => ids.Contains(u.UserId) && u.UserId != TenantRules.SupportUserId).ToListAsync(ct);
         if (allowed.Count != ids.Count) return Forbidden("member_not_allowed");
 
         var done = new List<ChatUser>();

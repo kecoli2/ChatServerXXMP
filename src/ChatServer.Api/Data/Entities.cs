@@ -12,6 +12,10 @@ public class Tenant
     public bool AttachmentsEnabled { get; set; } = true;
     /// <summary>null: sınır yok.</summary>
     public int? MaxAttachmentMb { get; set; }
+    /// <summary>Studio destek hattı: tenant'ta UserId 0 olan ortak destek hesabı.</summary>
+    public bool SupportEnabled { get; set; }
+    /// <summary>null: Chat:SupportName.</summary>
+    public string? SupportName { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
