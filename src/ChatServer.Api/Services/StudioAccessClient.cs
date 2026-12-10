@@ -17,7 +17,7 @@ public sealed class StudioAccessClient(HttpClient http, IOptions<LiveOptions> li
 {
     public async Task<StudioAccess> CheckTenantAsync(string bearer, int tenantId, CancellationToken ct)
     {
-        var url = live.Value.StudioApiBaseUrl!.TrimEnd('/') + "/api/v1/Chat/Settings/Get";
+        var url = live.Value.StudioApiBaseUrl!.TrimEnd('/') + live.Value.StudioCheckPath;
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(new { tenantId }) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         try

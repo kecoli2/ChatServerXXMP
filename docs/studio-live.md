@@ -13,7 +13,7 @@ Studio web bu isteği kendi adresinden (`/__chatapi/studio/live/session`) atar; 
 - Başlık: `Authorization: Bearer <Studio oturum token'ı>`, `Content-Type: application/json`
 - Gövde: `{ "tenantId": 250 }`
 
-Chat API bu token ile Studio API `POST /api/v1/Chat/Settings/Get` çağrısını yapar. Yani `Chat.View` izni ve
+Chat API bu token ile Studio API `POST /api/v1/Studio/Chat/Settings/Get` (yol `Live__StudioCheckPath` ile değişir) çağrısını yapar. Yani `Chat.View` izni ve
 tenant ataması gerekir. İleride ayrı bir `Live.View` iznine geçilecek.
 
 Cevap `200`:

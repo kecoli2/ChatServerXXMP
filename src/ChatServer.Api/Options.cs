@@ -23,6 +23,7 @@ public sealed class LiveOptions
     public string TeamPath { get; set; } = "/api/Auth/Info/Team";
     public string? PubSubDomain { get; set; }
     public string? StudioApiBaseUrl { get; set; }
+    public string StudioCheckPath { get; set; } = "/api/v1/Studio/Chat/Settings/Get";
 }
 
 public sealed class RepzoneApiOptions
