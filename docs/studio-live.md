@@ -79,7 +79,7 @@ Alan tanımı `mobile-integration.md` "Canlı izleme (deneme, PubSub)" bölümü
 
 | Ayar | Değer |
 |---|---|
-| `Live__Enabled` | `true` |
-| `Live__StudioApiBaseUrl` | Studio API kök adresi |
+| `Live__Enabled` | varsayılan `true` (`appsettings.json`) |
+| `Live__StudioApiBaseUrl` | varsayılan `https://repzone-mobile-api-dev.azurewebsites.net` |
 
 ejabberd tarafında `mod_pubsub` bloğu gerekir (`deploy/ejabberd.prod.yml`).
