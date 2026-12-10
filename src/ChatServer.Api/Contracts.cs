@@ -71,3 +71,15 @@ public record SupportRatingRequest(Guid TicketId, int? Stars, bool? Resolved, st
 public record DeviceRegisterRequest(string Platform, string FcmToken);
 public record DeviceRegisterResponse(Guid Id, string PushJid, string Node, string Secret);
 public record DeviceDto(Guid Id, string Platform, DateTime CreatedAt, DateTime? LastPushAt);
+
+public record LivePublisherResponse(string Service, string Node, string ItemId);
+public record LiveChannelDto(int UserId, int? RepresentativeId, string DisplayName, string Node);
+public record LiveWatchResponse(string Service, string ItemId, List<LiveChannelDto> Channels);
+
+public record StudioLiveRequest(int TenantId);
+
+public record StudioLiveChannelDto(int UserId, int? RepresentativeId, string DisplayName, string? Role, string? PhotoPath, string Node);
+
+public record StudioLiveResponse(
+    string Jid, string Token, DateTime ExpiresAt, string WebSocketUrl, string Domain,
+    string Service, string ItemId, int TenantId, List<StudioLiveChannelDto> Channels);

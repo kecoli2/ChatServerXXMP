@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +16,36 @@ public sealed class XmppPushComponent(
     private const string PushNs = "urn:xmpp:push:0";
     private const string StanzaErrorNs = "urn:ietf:params:xml:ns:xmpp-stanzas";
     private static readonly XNamespace Cn = "jabber:component:accept";
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<XElement>> _pending = new();
+    private volatile Func<XElement, Task>? _send;
+
+    public async Task<ComponentReply> RequestAsync(string to, XElement child, CancellationToken ct, string type = "set")
+    {
+        var send = _send ?? throw new EjabberdException("xmpp component is not connected");
+        var id = Guid.NewGuid().ToString("N");
+        var waiting = new TaskCompletionSource<XElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = waiting;
+        try
+        {
+            await send(new XElement(Cn + "iq",
+                new XAttribute("type", type), new XAttribute("id", id),
+                new XAttribute("from", options.Value.Component.Domain), new XAttribute("to", to), child));
+            var reply = await waiting.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+            if ((string?)reply.Attribute("type") == "result") return new ComponentReply(true, null);
+            var condition = reply.Elements().FirstOrDefault(e => e.Name.LocalName == "error")?.Elements()
+                .FirstOrDefault(e => e.Name.NamespaceName == StanzaErrorNs && e.Name.LocalName != "text")?.Name.LocalName;
+            return new ComponentReply(false, condition ?? "unknown");
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException)
+        {
+            throw new EjabberdException($"xmpp component request failed: {ex.Message}");
+        }
+        finally
+        {
+            _pending.TryRemove(id, out _);
+        }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -128,6 +159,7 @@ public sealed class XmppPushComponent(
                         if (el.Name.LocalName != "handshake")
                             throw new InvalidOperationException($"component handshake rejected ({el.Name.LocalName})");
                         authenticated = true;
+                        _send = SendElement;
                         log.LogInformation("push component connected as {Domain}", o.Domain);
                     }
                     else
@@ -145,6 +177,7 @@ public sealed class XmppPushComponent(
         }
         finally
         {
+            _send = null;
             pingCts.Cancel();
         }
 
@@ -158,6 +191,11 @@ public sealed class XmppPushComponent(
             log.LogDebug("component stanza: {Xml}", el.ToString(SaveOptions.DisableFormatting));
             if (el.Name.LocalName != "iq") return;
             var type = (string?)el.Attribute("type");
+            if (type is "result" or "error")
+            {
+                if (_pending.TryRemove((string?)el.Attribute("id") ?? "", out var waiting)) waiting.TrySetResult(el);
+                return;
+            }
             if (type is not ("get" or "set")) return;
 
             var pubsub = el.Elements().FirstOrDefault(e => e.Name.LocalName == "pubsub" && e.Name.NamespaceName == PubSubNs);
@@ -230,3 +268,5 @@ public sealed class XmppPushComponent(
         return reply;
     }
 }
+
+public sealed record ComponentReply(bool Ok, string? Error);

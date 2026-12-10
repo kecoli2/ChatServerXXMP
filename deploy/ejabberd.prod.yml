@@ -47,6 +47,9 @@ listen:
         password: PUSH_SECRET
 
 acl:
+  chat_api:
+    server:
+      - "push.chat.internal"
   admin:
     user:
       - "nobody@localhost"
@@ -64,7 +67,7 @@ access_rules:
   muc:
     allow: all
   pubsub_createnode:
-    deny: all
+    allow: chat_api
   s2s:
     deny: all
 
@@ -149,6 +152,26 @@ modules:
       anonymous: false
       mam: true
       allow_subscription: true
+  mod_pubsub:
+    host: pubsub.@HOST@
+    db_type: sql
+    access_createnode: pubsub_createnode
+    ignore_pep_from_offline: true
+    last_item_cache: false
+    max_items_node: 1
+    plugins:
+      - flat
+    default_node_config:
+      access_model: whitelist
+      publish_model: publishers
+      persist_items: true
+      max_items: 1
+      deliver_payloads: true
+      deliver_notifications: true
+      notify_retract: false
+      notification_type: headline
+      send_last_published_item: on_sub_and_presence
+      presence_based_delivery: true
   mod_carboncopy: {}
   mod_stream_mgmt:
     resend_on_timeout: if_offline

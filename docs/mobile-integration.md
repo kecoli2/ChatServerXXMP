@@ -441,3 +441,36 @@ Yalnız grupta; "yalnız sahip açar ve kapatır" istemci kuralıdır, sunucu de
 - **İptal edilmiş token'lar:** Repzone şifre değişiminde eski token'ları düşürür, Chat API yalnızca imza ve süreye bakar. Token süresi dolana kadar (30 gün) geçerli kalır. Üretimde Repzone'a geçerlilik sorusu eklenebilir.
 - **Gönderen adı (grup push):** ejabberd bildirimde yalnızca oda JID'ini iletir, başlıkta grup adı vardır.
 - **Görsel mesaj biçimi:** XEP-0066 önerilir, henüz sunucuda zorlanmıyor.
+
+## Canlı izleme (deneme, PubSub)
+
+Sunucuda `Live:Enabled=true` ve ejabberd'de `mod_pubsub` açıkken çalışır; kapalıyken `/chat/live/*` 404 döner. Veri arşivlenmez, çevrimdışı kuyruğa ve bildirime girmez; kanal yalnız temsilcinin son durumunu tutar.
+
+**Temsilci (yayınlayan):** XMPP bağlantısından önceki `/chat/session` çağrısı gerekir. `POST /chat/live/publisher` → `{ service, node, itemId }`. Her gönderimde:
+
+```xml
+<iq type='set' to='{service}'>
+  <pubsub xmlns='http://jabber.org/protocol/pubsub'>
+    <publish node='{node}'>
+      <item id='{itemId}'><data xmlns='urn:repzone:live:0'>{JSON}</data></item>
+    </publish>
+  </pubsub>
+</iq>
+```
+
+JSON tek parça güncel durumdur (her yayın öncekinin yerine geçer):
+
+```json
+{
+  "sentAt": 1767000000000,
+  "location": { "latitude": 41.0, "longitude": 28.9, "accuracy": 5.0, "speed": 2.1, "heading": 90.0, "altitude": 40.0, "batteryLevel": 80, "dailyOperationType": 6, "description": "", "reverseGeocoded": "", "isMock": false, "capturedAt": 1767000000000 },
+  "summary": [ { "subTypeName": "Sipariş", "processCount": 3, "totalAmount": 3750.0 } ],
+  "visitProgress": { "routeCustomerCount": 24, "visitedRouteCustomerCount": 3, "offRouteVisitedCustomerCount": 0, "inProgressVisitCount": 1, "inProgressCustomerName": "Market" }
+}
+```
+
+`summary` ve `visitProgress` alan adları BO'ya giden GPS paketindeki adlarla aynıdır. Çevrimdışı biriken eski noktalar kanala gönderilmez, yalnız en yeni durum gönderilir. Yayın başarısız olursa BO gönderimi etkilenmez.
+
+**İzleyen:** `POST /chat/live/watch` → `{ service, itemId, channels: [{ userId, representativeId, displayName, node }] }`. Abonelikleri sunucu kurar; istemci yalnız bağlanıp presence gönderir. Her kanalın son durumu bağlanınca kendiliğinden, sonrakiler anında `message type='headline'` içinde `pubsub#event` olarak gelir. Yetki listesi `Live:TeamPath` (varsayılan `/api/Auth/Info/Team`) cevabıdır. Yetkisi kalkan temsilcinin aboneliği izleyicinin bir sonraki `watch` çağrısında silinir.
+
+Deneme sayfası (yalnız `Dev:Enabled`): `/console/live.html`.

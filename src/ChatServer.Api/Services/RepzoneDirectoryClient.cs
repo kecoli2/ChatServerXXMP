@@ -9,14 +9,14 @@ public sealed record DirectoryMember(int UserId, int? TenantId, string DisplayNa
 public sealed class RepzoneDirectoryClient(
     HttpClient http, IOptions<RepzoneApiOptions> options, ILogger<RepzoneDirectoryClient> log)
 {
-    public async Task<List<DirectoryMember>?> GetTeamAsync(string bearer, CancellationToken ct)
+    public async Task<List<DirectoryMember>?> GetTeamAsync(string bearer, CancellationToken ct, string? path = null)
     {
         var o = options.Value;
         if (string.IsNullOrWhiteSpace(o.BaseUrl)) return null;
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, Combine(o.BaseUrl, o.TeamPath));
+            using var request = new HttpRequestMessage(HttpMethod.Get, Combine(o.BaseUrl, path ?? o.TeamPath));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)

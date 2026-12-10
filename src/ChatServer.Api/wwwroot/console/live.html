@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kartal Gözü (canlı deneme)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="live.css">
+</head>
+<body>
+  <header>
+    <div class="logo">REPZ<span>ONE</span></div>
+    <div class="tabs"><span class="tab active">Kartal Gözü</span></div>
+  </header>
+
+  <form id="login">
+    <h2>Canlı deneme girişi</h2>
+    <input id="email" placeholder="e-posta" autocomplete="username" required>
+    <input id="password" type="password" placeholder="parola" autocomplete="current-password" required>
+    <button name="mode" value="watch">İzleyici olarak gir</button>
+    <button name="mode" value="publish">Temsilci olarak gir</button>
+    <div id="status"></div>
+  </form>
+
+  <main id="eagle" hidden>
+    <aside>
+      <select disabled title="Organizasyon bilgisi bu denemede gelmiyor"><option>Organizasyon Seçiniz</option></select>
+      <input id="search" placeholder="Temsilci ara">
+      <div id="counters"></div>
+      <ul id="reps"></ul>
+      <footer id="info"></footer>
+    </aside>
+    <div id="map"></div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="vendor/xmpp.min.js"></script>
+  <script src="live.js"></script>
+</body>
+</html>

@@ -64,7 +64,11 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<FcmPushSender>();
 builder.Services.AddSingleton<IPushSender>(sp => sp.GetRequiredService<FcmPushSender>());
 builder.Services.AddSingleton<PushDispatcher>();
-builder.Services.AddHostedService<XmppPushComponent>();
+builder.Services.AddSingleton<XmppPushComponent>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<XmppPushComponent>());
+builder.Services.Configure<LiveOptions>(builder.Configuration.GetSection("Live"));
+builder.Services.AddScoped<LiveChannelService>();
+builder.Services.AddHttpClient<StudioAccessClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
 
 var auth = builder.Configuration.GetSection("RepzoneAuth").Get<RepzoneAuthOptions>() ?? new RepzoneAuthOptions();
 if (string.IsNullOrWhiteSpace(auth.Authority) && string.IsNullOrWhiteSpace(auth.SigningKey))
@@ -199,6 +203,7 @@ app.MapGet("/health/ready", async (ChatDbContext db, EjabberdClient ejabberd, IC
 });
 
 ChatEndpoints.Map(app);
+LiveEndpoints.Map(app);
 GroupEndpoints.Map(app);
 ConversationEndpoints.Map(app);
 SupportUserEndpoints.Map(app);

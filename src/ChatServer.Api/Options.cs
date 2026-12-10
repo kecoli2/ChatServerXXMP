@@ -17,6 +17,14 @@ public sealed class ChatOptions
     public int XmppPort { get; set; } = 5222;
 }
 
+public sealed class LiveOptions
+{
+    public bool Enabled { get; set; }
+    public string TeamPath { get; set; } = "/api/Auth/Info/Team";
+    public string? PubSubDomain { get; set; }
+    public string? StudioApiBaseUrl { get; set; }
+}
+
 public sealed class RepzoneApiOptions
 {
     public string? BaseUrl { get; set; }
